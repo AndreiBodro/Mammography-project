@@ -1,56 +1,49 @@
-# sv
+# Frontend
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+SvelteKit 3 (Svelte 5, TypeScript, Tailwind CSS 4) web application. Users drag & drop one or more
+mammograms (PNG/JPEG), which are sent to the backend for analysis. Positive results are shown with the
+risk area highlighted in red over the image.
 
-## Creating a project
+## Structure
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
+```
+src/
+├── env.ts                              # Environment variable definitions
+├── lib/
+│   ├── api.ts                          # Backend client + response types
+│   └── components/
+│       ├── DropZone.svelte             # Drag & drop / file picker
+│       └── MammogramResult.svelte      # Image + red risk area overlay + verdict
+└── routes/
+    ├── +layout.svelte                  # Page shell / header
+    └── +page.svelte                    # Upload → analyzing → results flow
 ```
 
-To recreate this project with the same configuration:
+## Configuration
+
+| Variable         | Default                 | Description                                   |
+| ---------------- | ----------------------- | --------------------------------------------- |
+| `PUBLIC_API_URL` | `http://localhost:8000` | Backend base URL, as reachable by the browser |
+
+Copy `.env.example` to `.env` to override it locally.
+
+## Running locally
+
+Requires [bun](https://bun.sh) (provided by `nix develop` at the repo root). The backend must be running.
 
 ```sh
-# recreate this project
-bun x sv@1.1.1 create --template minimal --types ts --add prettier eslint tailwindcss="plugins:forms" ai-tools="ide:claude-code+delivery:plugin" --install bun .
+bun install
+bun run dev
 ```
 
-## Adding features
+Then open <http://localhost:5173>.
 
-Add features to your project with `sv add`:
+## Scripts
 
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+| Command          | Description                   |
+| ---------------- | ----------------------------- |
+| `bun run dev`    | Start the dev server          |
+| `bun run build`  | Production build              |
+| `bun run check`  | Type-check with svelte-check  |
+| `bun run lint`   | Prettier + ESLint checks      |
+| `bun run format` | Format the code with Prettier |
