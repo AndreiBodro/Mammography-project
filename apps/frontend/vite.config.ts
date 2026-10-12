@@ -4,6 +4,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+	// Listen on all interfaces so the dev server is reachable from outside the docker container.
+	server: { host: true },
 	plugins: [
 		tailwindcss(),
 		sveltekit({
