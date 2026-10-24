@@ -8,7 +8,7 @@
 | ------ | ------------------------- |
 | Andrei-Darius Bodrogean | Dataset, EDA, model training (stage 2), documentation |
 | Rareș-Andrei Bogdan | Web application mock-up (stage 1): frontend, backend, infrastructure |
-| _TODO: third member_ | _TODO_ |
+| Alexandra Bochiș | — |
 
 ## The problem
 

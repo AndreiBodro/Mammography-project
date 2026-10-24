@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Project | Project 2 — *Identificarea cancerului de sân* (owner: dl. dr. Andrei Roman) |
-| Team | Andrei-Darius Bodrogean, Rareș-Andrei Bogdan, _TODO: third member_ |
+| Team | Andrei-Darius Bodrogean, Rareș-Andrei Bogdan, Alexandra Bochiș |
 | Stages covered | Stage 1 (basic application flow) and Stage 2 (intelligent algorithm + small data) |
 | Repository | `software-solution/` (code and data), `documentation/` (this report) |
 
