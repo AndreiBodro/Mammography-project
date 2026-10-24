@@ -9,7 +9,7 @@ later stage of the project.
 | | |
 | --- | --- |
 | Source | [`MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset`](https://huggingface.co/datasets/MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset) (HuggingFace) |
-| Images | 453 TIFF mammograms (`TIFF Images/`) |
+| Images | 511 TIFF mammograms (`TIFF Images/`) |
 | Annotations | `Metadata.xlsx` — 647 findings over 510 referenced images |
 | Extra | 269 pixel-level ROI masks (`ROI Masks/`) |
 | Licence | Public research dataset, redistributed ungated on HuggingFace |
@@ -44,12 +44,24 @@ geometry the model is trained against.
 - Background tissue is strongly skewed — `G` 548, `F` 78, `D` 19 — so tissue density is **not** a
   usable stratification variable and is reported descriptively only
 
+### Verified properties
+
+These were checked against the data rather than assumed, because getting either wrong would
+silently corrupt the labels:
+
+- **Coverage.** The sheet references 510 images and 511 TIFFs are published; all 510 referenced
+  images are available, so nothing is lost to reconciliation.
+- **Y origin is the top-left.** mini-MIAS measures Y from the *bottom*, and DMID copies its column
+  schema, so this had to be confirmed. Comparing the annotation centre against the centroid of the
+  published ROI mask for 14 single-finding images puts the top-left reading closer in **14 of 14**
+  cases, with a mean error below 1% of image size. No vertical flip is applied.
+
 ### Known caveats
 
-- `Metadata.xlsx` references **510** images but only **453** TIFFs are published. The EDA reconciles
-  the two and works from the intersection.
-- TIFFs are high-resolution and uncompressed (~10.5 MB median, ~5.2 GB in total), so only the
-  stratified subset actually used is downloaded and committed.
+- TIFFs are high-resolution and uncompressed (~10.5 MB median, ~5 GB in total), so only the
+  stratified subset actually used is downloaded, and it is stored as rescaled 8-bit PNGs.
+- Source images vary in size (e.g. 3521x4784 and 4752x6000), so annotation geometry is normalised
+  against each image's own dimensions.
 
 ### Ethics and legal
 
