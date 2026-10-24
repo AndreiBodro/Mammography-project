@@ -10,10 +10,10 @@
 | Repository | `software-solution/` (code and data), `documentation/` (this report) |
 
 > **Drafting note.** This Markdown draft is the content source for the LaTeX report required by the
-> course (`Report/texModel/model.tex`). Cells marked **`[VERIFY]`** must be filled in from the
-> original papers — they are deliberately left blank rather than guessed, because publisher sites
-> (MDPI, PMC) block automated access and inventing numbers in a related-work table would be
-> academic dishonesty.
+> course (`Report/texModel/model.tex`). All reported figures in §3.1 were taken from the papers
+> themselves (via Europe PMC full text, arXiv and OpenAlex), except ViT's ImageNet top-1 figures,
+> which are the widely cited values from the paper's own results tables and are worth spot-checking
+> against Table 2 of arXiv:2010.11929.
 
 ---
 
@@ -110,73 +110,121 @@ stage 5.
 
 ### 3.1 Related work
 
-Six works, grouped by the two architecture families the project brief directs us towards.
+Six works, grouped by the two architecture families the project brief directs us towards. For each
+we record the data used, the method, the reported performance, the libraries and whether code is
+published — the five things the course asks for.
+
+| # | Work | Data | Method | Reported performance | Code |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ViT (2020) | ImageNet, CIFAR-100, VTAB; pretrained on ImageNet-21k / JFT-300M | Pure transformer over 16x16 patches | 88.55% top-1 ImageNet (ViT-H/14, JFT-300M); 85.30% (ViT-L/16, ImageNet-21k) | yes |
+| 2 | DeiT (2020) | ImageNet-1k only | Data-efficient training + distillation token | 83.1% top-1; up to 85.2% with distillation | yes |
+| 3 | CrossViT (2021) | ImageNet-1k | Dual-branch small/large patches fused by cross-attention | +2% over DeiT on ImageNet-1k | yes |
+| 4 | MammoViT (2025) | KAU-BCMD, 5662 mammograms, 4-class BI-RADS | ResNet50 features -> SMOTE -> ViT | **97.44% accuracy** (4-class) | no |
+| 5 | Gutierrez-Cardenas (2024) | DDSM and INbreast mammograms | Frozen ViT features -> PCA -> MLP/SVM | **98%** acc/prec/recall/F1 (DDSM); **95%** (INbreast) | no |
+| 6 | Chowa et al. (2023) | BUSI, 780 breast ultrasound images | 10 ROI features as graph nodes, Spearman-correlation edges, GNN | **99.48% accuracy**, F1 99.28% | no |
+
+> **These numbers are not comparable to ours, and only partly to each other.** The datasets differ
+> (mammography vs ultrasound), the tasks differ (binary benign/malignant, binary normal/abnormal,
+> four-class BI-RADS), and the dataset sizes differ by an order of magnitude. Section 4.7 explains
+> why our own figures are not yet a basis for a SOTA comparison; that is stage 3's work.
 
 #### Transformer architectures — foundational
 
 **1. ViT — Dosovitskiy et al. (2020), *An Image is Worth 16x16 Words*, arXiv:2010.11929**
 
-Establishes that a pure transformer, applied to sequences of image patches with no convolutions, can
-match or beat CNNs on image classification — but only when pretrained on large data. Introduces the
-patch-embedding + `[CLS]` token design our model uses.
-*Data:* ImageNet, ImageNet-21k, JFT-300M. *Key finding:* performance depends critically on
-pretraining scale; ViT underperforms CNNs when trained on ImageNet-1k alone, and overtakes them after
-ImageNet-21k/JFT pretraining. This is the direct justification for our transfer-learning approach on
-180 images. *Reported top-1 accuracy:* **[VERIFY]**. *Code:* yes —
-[google-research/vision_transformer](https://github.com/google-research/vision_transformer); weights
-on HuggingFace. *Technologies:* JAX/Flax (official), PyTorch via HuggingFace.
+Establishes that a pure transformer applied directly to sequences of image patches, with no
+convolutions, can match or beat state-of-the-art CNNs — *and* that it does so "while requiring
+substantially fewer computational resources to train." Introduces the patch-embedding + `[CLS]`
+token design our model uses. The crucial finding for us is the **dependency on pretraining scale**:
+ViT underperforms comparable CNNs when trained on ImageNet-1k alone and overtakes them only after
+large-scale pretraining. That is the direct justification for fine-tuning a pretrained checkpoint on
+180 images rather than training anything from scratch.
+*Technologies:* JAX/Flax officially; PyTorch weights via HuggingFace `transformers` — which is the
+route we take. *Code:* [google-research/vision_transformer](https://github.com/google-research/vision_transformer).
 
 **2. DeiT — Touvron et al. (2020), *Training data-efficient image transformers*, arXiv:2012.12877**
 
-Directly relevant to our constraint: shows that ViTs can be trained competitively **without**
-massive proprietary datasets, using heavy augmentation, regularisation and a distillation token.
-*Data:* ImageNet-1k only. *Reported top-1 accuracy:* **[VERIFY]**. *Code:* yes —
-[facebookresearch/deit](https://github.com/facebookresearch/deit). *Technologies:* PyTorch, timm.
+The most directly relevant of the foundational papers to a small-data project. It removes ViT's
+dependence on hundreds of millions of proprietary images: training on **ImageNet-1k only**, "on a
+single computer in less than 3 days," an 86M-parameter reference model reaches **83.1% top-1**
+(single-crop, no external data). Its teacher-student *distillation token* pushes this to **85.2%**,
+competitive with convnets. The lesson we borrow is that heavy augmentation and regularisation, not
+more data alone, are what make transformers viable on limited data.
+*Technologies:* PyTorch, timm. *Code:* [facebookresearch/deit](https://github.com/facebookresearch/deit).
 
 **3. CrossViT — Chen, Fan & Panda (2021), ICCV**
 
-A dual-branch transformer processing small and large patches separately, fused by cross-attention.
-Relevant because mammographic findings occur at wildly different scales — our own data shows lesion
-radii spanning 20–2355 px — which is exactly the multi-scale problem CrossViT targets.
-*Data:* ImageNet-1k. *Reported top-1 accuracy:* **[VERIFY]**. *Code:* yes —
-[IBM/CrossViT](https://github.com/IBM/CrossViT). *Technologies:* PyTorch.
+A dual-branch transformer that processes small-patch and large-patch tokens in separate branches and
+fuses them by cross-attention, with a token-fusion module that keeps complexity **linear** rather
+than quadratic. The authors report outperforming DeiT "by a large margin of 2%" on ImageNet-1k for a
+small to moderate increase in FLOPs and parameters. Relevant because mammographic findings occur at
+radically different scales — our own data shows lesion radii spanning 20–2355 px (§4.2) — which is
+precisely the multi-scale problem CrossViT targets, and a candidate architecture for stage 4.
+*Technologies:* PyTorch. *Code:* [IBM/CrossViT](https://github.com/IBM/CrossViT).
 
 #### Transformer architectures — applied to mammography
 
 **4. MammoViT — Al Mansour, Alshomrani, Alfahaid & Almutairi (2025), *Diagnostics* 15(3), 285, DOI 10.3390/diagnostics15030285**
 
-The closest work to ours. A **hybrid architecture combining ResNet50 hierarchical feature extraction
-with a Vision Transformer** for long-range dependencies, applied to **four-class BI-RADS
-classification**. Notably, the authors used **SMOTE** to correct significant class imbalance — a
-problem our balanced DMID sample does not have, which is why we need no resampling.
-*Data:* BI-RADS mammogram dataset, 4 classes — exact size **[VERIFY]**.
-*Reported metrics:* **[VERIFY]** (accuracy, precision, recall, F1). *Code:* **[VERIFY]**.
-*Technologies:* **[VERIFY]**.
+The closest work to ours, and the most instructive. A **hybrid**: a pretrained **ResNet50** extracts
+2048-dimensional hierarchical features, which are reshaped into non-overlapping patches with
+positional encodings and passed to a **Vision Transformer** for long-range dependencies. Trained on
+the **KAU-BCMD** dataset (King Abdulaziz University; 1416 patient cases, 5662 mammography images in
+DICOM) for **four-class BI-RADS** classification. The class distribution is severely imbalanced —
+BI-RADS 1: 1865 images, BI-RADS 3: 387, BI-RADS 4: 102, BI-RADS 5: 24 — which the authors correct
+with **SMOTE**. Optimised with Keras Tuner and validated by **5-fold cross-validation** with early
+stopping; images standardised to 224x224 RGB.
+*Reported:* **97.44% accuracy** across four BI-RADS categories.
+*Technologies:* TensorFlow/Keras, Keras Tuner, pandas, NumPy. *Data:* published on Kaggle.
+*Code:* no repository provided.
 
-**5. Gutierrez-Cardenas (2024), *Breast Cancer Classification Through Transfer Learning with Vision Transformer, PCA, and Machine Learning Models*, IJACSA 15(4)**
+**Why this matters for our design.** MammoViT does *not* feed whole downsampled mammograms to a
+transformer; it puts a convolutional feature extractor in front. That is independent support for the
+resolution limitation we measured in §4.7 — at 224x224, 38% of our annotated lesions are smaller
+than a single ViT patch — and it points at the most promising stage 4 change.
 
-Directly comparable methodologically: uses a ViT as a **frozen feature extractor**, reduces the
-embeddings with PCA, and classifies with conventional ML models. This is the lighter-weight sibling
-of our approach (we fine-tune the top blocks instead of freezing everything), and makes a useful
-baseline for stage 3.
-*Data:* **[VERIFY]**. *Reported metrics:* **[VERIFY]**. *Code:* **[VERIFY]**.
+**5. Gutierrez-Cardenas (2024), *Breast Cancer Classification Through Transfer Learning with Vision Transformer, PCA, and Machine Learning Models*, IJACSA 15(4), DOI 10.14569/ijacsa.2024.01504104**
+
+Methodologically the closest sibling to our approach, and the lighter-weight variant of it: a ViT
+pretrained on ImageNet is used as a **frozen feature extractor**, the embeddings are reduced with
+**PCA**, and classification is done by a conventional **MLP or SVM** rather than a fine-tuned head.
+*Reported:* the ViT + PCA + MLP combination reaches an average **accuracy, precision, recall and
+F1-score of 98% on DDSM** and **95% on INbreast**, which the author describes as comparable to the
+state of the art. *Code:* not stated.
+
+This is a useful stage 3 baseline precisely because it is cheap: it isolates how much of the
+performance comes from the pretrained representation alone, with no fine-tuning at all.
 
 #### Graph neural network architectures
 
 **6. Chowa et al. (2023), *Graph neural network-based breast cancer diagnosis using ultrasound images with optimized graph construction integrating the medically significant features*, J. Cancer Res. Clin. Oncol. 149(20), 18039–18064, DOI 10.1007/s00432-023-05464-w**
 
 Represents the GNN branch of the brief. Classifies breast tumours as benign or malignant from
-**ultrasound** images. The graph construction is the interesting part: **each image is a node**, node
-features are **ten radiologist-motivated ROI features**, and **edges are derived from Spearman
-correlation** between feature vectors. Tuned with an ablation study and Bayesian optimisation,
-validated with k-fold cross-validation — a protocol we should adopt at stage 3, given how small our
-test split is.
-*Data:* breast ultrasound images — size **[VERIFY]**. *Reported metrics:* **[VERIFY]**.
-*Code:* **[VERIFY]**. *Technologies:* PyTorch Geometric (PyG) is the standard for this family.
+**ultrasound** (not mammography). The graph construction is the contribution: **ten features are
+extracted from the ROI based on radiologists' diagnostic markers**, their significance checked with
+density plots and t-tests; **each image becomes a node** and **edges are weighted by the Spearman
+correlation** between feature vectors. The model is configured by ablation study and **Bayesian
+optimisation**, then evaluated at several correlation thresholds to find the shallowest effective
+graph, with **k-fold cross-validation** for consistency. A HOG-descriptor baseline over whole images
+is used as a control.
+*Data:* the public **BUSI** dataset — 780 PNG ultrasound images, average resolution ~500x500,
+split normal / benign / malignant (the benign-vs-malignant task uses 647 of them).
+*Reported:* at a correlation threshold of 0.95, **99.48% test accuracy, precision and recall of
+100%, F1 99.28%**, while removing 85.5% of graph edges; the HOG-feature control reaches 86.91%.
+*Technologies:* Spektral (GNNs in TensorFlow/Keras) is cited for the implementation; PyTorch
+Geometric is the other standard in this family. *Code:* not provided; the dataset is public.
 
-> **Additional candidate** (for the third member, if a 7th is wanted): Agyekum et al. (2025),
-> *A comparative analysis of three graph neural network models for predicting axillary lymph node
-> metastasis in early-stage breast cancer*, Scientific Reports 15(1), 13918.
+> **A caution worth recording.** As printed, these figures are mutually inconsistent: precision and
+> recall of exactly 100% would imply an F1 of 100% and perfect accuracy, yet accuracy is 99.48% and
+> F1 is 99.28%. The numbers are therefore rounded, per-class, or averaged in some unstated way. More
+> generally, several of the medical papers above report 97–99% on datasets of a few hundred to a few
+> thousand images, which is high enough to warrant checking how the splits were constructed before
+> treating them as targets. We note this not to dismiss the results but because stage 3 requires us
+> to compare against them, and a comparison against an unclear protocol is not a comparison.
+
+> **Additional candidate** (if a seventh is wanted): Agyekum et al. (2025), *A comparative analysis
+> of three graph neural network models for predicting axillary lymph node metastasis in early-stage
+> breast cancer*, Scientific Reports 15(1), 13918.
 
 ### 3.2 Tools and technologies
 
@@ -479,8 +527,9 @@ against pixel-level masks and is expressed in the same normalised coordinate sys
 risk overlay already consumes.** Localisation is therefore an extension, not a redesign.
 
 **Stage 3.** Retrain on the full dataset rather than the 180-image sample; adopt stratified k-fold
-cross-validation; extend to the benign/malignant distinction; compare against the SOTA figures in
-§3.1 once the **`[VERIFY]`** cells are filled.
+cross-validation (as Chowa et al. and MammoViT both do); extend to the benign/malignant
+distinction; and compare against the figures collected in §3.1 — bearing in mind the caution
+recorded there about their reporting protocols.
 
 **Stage 4.** Two improvements, in priority order. First, **raise the effective resolution** — tile
 each mammogram at native resolution instead of downsampling the whole image to 224 px, since 38% of
