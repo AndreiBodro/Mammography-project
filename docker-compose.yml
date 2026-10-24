@@ -1,0 +1,29 @@
+# Development setup with hot reload for both services.
+#   docker compose up --build
+# Frontend: http://localhost:5173  Backend: http://localhost:8000 (docs at /docs)
+
+services:
+  backend:
+    build: ./apps/backend
+    ports:
+      - "8000:8000"
+    environment:
+      CORS_ORIGINS: http://localhost:5173
+    volumes:
+      # Source is bind-mounted for hot reload; the virtualenv lives in /opt/venv inside the image.
+      - ./apps/backend/app:/app/app
+
+  frontend:
+    build: ./apps/frontend
+    ports:
+      - "5173:5173"
+    environment:
+      # Used by the browser, so it must be the host-visible backend URL.
+      PUBLIC_API_URL: http://localhost:8000
+    volumes:
+      - ./apps/frontend:/app
+      # Keep the container's own dependencies and generated files instead of the host's.
+      - /app/node_modules
+      - /app/.svelte-kit
+    depends_on:
+      - backend
