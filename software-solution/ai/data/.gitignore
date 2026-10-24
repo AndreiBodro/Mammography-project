@@ -1,0 +1,6 @@
+# Source mammograms are large and uncompressed; keep them out of git.
+# The curated subset used for training is committed as downsampled PNGs.
+*.tif
+*.tiff
+*.dcm
+raw/

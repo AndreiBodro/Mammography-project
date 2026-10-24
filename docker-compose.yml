@@ -4,24 +4,24 @@
 
 services:
   backend:
-    build: ./apps/backend
+    build: ./software-solution/backend
     ports:
       - "8000:8000"
     environment:
       CORS_ORIGINS: http://localhost:5173
     volumes:
       # Source is bind-mounted for hot reload; the virtualenv lives in /opt/venv inside the image.
-      - ./apps/backend/app:/app/app
+      - ./software-solution/backend/app:/app/app
 
   frontend:
-    build: ./apps/frontend
+    build: ./software-solution/frontend
     ports:
       - "5173:5173"
     environment:
       # Used by the browser, so it must be the host-visible backend URL.
       PUBLIC_API_URL: http://localhost:8000
     volumes:
-      - ./apps/frontend:/app
+      - ./software-solution/frontend:/app
       # Keep the container's own dependencies and generated files instead of the host's.
       - /app/node_modules
       - /app/.svelte-kit
