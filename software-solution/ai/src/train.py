@@ -180,7 +180,7 @@ def train(
         history.append({"epoch": epoch, "train_loss": train_loss, **asdict(val_metrics)})
         print(f"epoch {epoch:2}/{epochs}  loss {train_loss:.4f}  val {val_metrics}")
 
-        # Select on validation AUC: it is threshold-free, so it is the stabler signal on 27 images.
+        # Select on validation AUC: threshold-free, so it is the stabler signal on so few images.
         if val_metrics.roc_auc > best_auc:
             best_auc = val_metrics.roc_auc
             torch.save(model.state_dict(), WEIGHTS_PATH)
