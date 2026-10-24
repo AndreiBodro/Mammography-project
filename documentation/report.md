@@ -329,6 +329,11 @@ and reproducible, and is asserted to be leak-free.
 **Metrics.** Accuracy, precision, recall, F1 (abnormal as the positive class) and ROC-AUC, plus the
 confusion matrix. Recall is read first, for the asymmetry-of-cost reason given in §2.2.
 
+**Reproducibility.** The seed fixes the sample, the split, the model initialisation and the
+augmentation stream. Re-running the training notebook in a fresh kernel reproduced every reported
+metric to four decimal places and the identical confusion matrix, so the numbers in §4.6 are a
+property of the pipeline rather than of one lucky run.
+
 ### 4.6 Results
 
 Measured on the held-out test split, using the checkpoint with the best validation ROC-AUC
