@@ -2,14 +2,6 @@
 
 **MIRPR 2026–2027 · Group 2 · Project 2** (owner: dl. dr. Andrei Roman)
 
-## Team
-
-| Member | Role in the current stage |
-| ------ | ------------------------- |
-| Andrei-Darius Bodrogean | Dataset, EDA, model training (stage 2), documentation |
-| Rareș-Andrei Bogdan | Web application mock-up (stage 1): frontend, backend, infrastructure |
-| Alexandra Bochiș | — |
-
 ## The problem
 
 Breast cancer screening relies on radiologists reading mammograms. That reading is slow and
