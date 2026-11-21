@@ -14,6 +14,7 @@
 | [`DEMO.md`](DEMO.md) | Step-by-step script for demoing the above to the teacher. ~12 minutes, needs no data or GPU. Includes a live leakage/negation example and the questions to expect. |
 | [`stage3-plan.md`](stage3-plan.md) | Patient-level split fix and qualitative error examples for the earlier DMID pipeline. Proposed, not implemented. |
 | [`report.md`](report.md) | Draft technical report. |
+| [`cluster-handoff.md`](cluster-handoff.md) | Orientation for a session continuing this work on the UBB GPU cluster: state of play, environment setup, prioritised next steps, and the nine data traps found so far. |
 
 ## Project pivot — 2026-11-08
 
