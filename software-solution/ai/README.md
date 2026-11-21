@@ -76,3 +76,98 @@ ai/
 ├── notebooks/  # EDA and training, code cells alternating with explanations
 └── src/        # reusable helpers imported by the notebooks
 ```
+
+---
+
+# Stage 3 onward: the Romanian collections and the adenopathy task
+
+Stage 3 moves off DMID onto two collections published by Adél Bajcsi, and changes the question from
+*normal vs abnormal* to the one agreed with the radiologist: **given a mammogram of a breast with a
+known tumour and the accompanying reports, does this patient have axillary adenopathy?**
+
+| | Dense (RDBMC) | Adipose (RABMC) |
+| --- | --- | --- |
+| Kaggle | `bajcsiadel96/romanian-dense-breast-mammography-collection` | `bajcsiadel96/romanian-adipose-breast-mammogram-collection` |
+| Access | public, CC BY 4.0 | private share, **licence "Unknown"** |
+| Clinical metadata | `metadata.csv` in the dataset | a separate published spreadsheet |
+| Breasts / patients | 448 / 244 | 532 / 297 |
+| Adenopathy label | `Mass_Associated features` field | mined from Romanian free text |
+
+Nothing derived from the adipose collection should be redistributed until its licence is confirmed.
+
+## Three properties of this data that the code enforces
+
+1. **Patient ids are namespaced.** Both collections number patients from `0001` and **203 of the
+   4-digit ids appear in both**, while the collections are disjoint by breast density — so those are
+   different people. `BreastRecord.patient_id` is `{collection}-{id}` and is the only valid
+   grouping key.
+2. **Reports are patient-level, not breast-level.** The two breasts of a patient carry
+   byte-identical text (235/235 ultrasound, 233/235 mammography), so one narrative covers both.
+   `src/reports.py` segments by laterality; without it a test row's input text is verbatim in
+   training. See `documentation/adenopathy-research.md` §4.
+3. **A missing label is not a negative.** The dense associated-features field is blank for all 197
+   breasts with no mass, so blank means *not assessed*.
+
+## Modules
+
+| Module | Purpose |
+| ------ | ------- |
+| `paths.py` | every data location, overridable by environment variable |
+| `reports.py` | laterality segmentation of the Romanian reports |
+| `schema.py` | the canonical `BreastRecord` both collections map onto |
+| `labels.py` | adenopathy extraction: LVI decoy, negation, hedging, specimen sections |
+| `rdbmc.py` / `rabmc.py` | per-collection loaders |
+| `cohort.py` | cohort assembly with explicit exclusion accounting |
+| `splits.py` | `StratifiedGroupKFold` on patient, with executable leak checks |
+| `fetch.py` / `fetch_images.py` | per-file Kaggle fetching |
+| `images.py` | preprocessing and the image dataset |
+| `text_baseline.py` | TF-IDF baselines |
+| `image_baseline.py` | pretrained CNN backbones |
+
+## Reproducing
+
+```sh
+python -m src.paths              # print resolved paths; run this first on a new machine
+python -m src.fetch_images       # 494 2D mammograms (~2.4 GB), skip if the data is already local
+python -m src.images             # build the preprocessing cache
+python -m src.run_text_baseline  # text metrics -> artifacts/text_baseline_metrics.json
+python -m src.image_baseline --smoke   # prove the training loop runs before spending GPU hours
+```
+
+## Running on a cluster
+
+```sh
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124  # match nvidia-smi
+pip install -r requirements.txt
+
+export MIRPR_RDBMC_DIR=/path/to/RDBMC          # the directory holding metadata.csv and pngs/
+export MIRPR_CACHE_DIR=/scratch/$USER/mirpr-cache
+```
+
+Point `MIRPR_RDBMC_DIR` at the inner `RDBMC/` directory the archive unzips to, not its parent.
+`MIRPR_ARTIFACT_DIR` should **not** be scratch — those are the reported results.
+
+**Pretrained weights.** `image_baseline.py` downloads ImageNet weights (~100 MB per backbone) on
+first use. Compute nodes are often firewalled, so fetch them on a login node first and share the
+cache:
+
+```sh
+export TORCH_HOME=/scratch/$USER/torch
+python -c "from torchvision import models; models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V2)"
+```
+
+## Results so far
+
+Text only, 5×5 repeated patient-grouped folds, nodal sentences scrubbed:
+
+| Cohort | n | Prevalence | ROC-AUC | PR-AUC |
+| ------ | - | ---------- | ------- | ------ |
+| **dense only** | 114 | 37.7% | **0.801 ± 0.085** | **0.693 ± 0.113** |
+| adipose only | 86 | 50.0% | 0.709 ± 0.102 | 0.735 ± 0.115 |
+| pooled | 200 | 43.0% | 0.745 ± 0.074 | 0.667 ± 0.088 |
+
+Dense-only is the honest headline: a single collection, a curated label, and a leakage gap of
+−0.003. **Pooling is not a free sample-size win** — report text identifies its own collection at
+ROC-AUC 1.000, the two differ in prevalence, so collection identity alone predicts the label at
+0.561, and cross-collection transfer is *below chance* (0.348 / 0.358). Per-collection figures are
+the ones to quote.
