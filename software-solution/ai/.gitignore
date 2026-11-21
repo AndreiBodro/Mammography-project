@@ -6,3 +6,6 @@ __pycache__/
 # Model weights are ~340 MB; metrics.json is committed instead and training is reproducible
 # from the seeded pipeline.
 artifacts/*.pt
+
+# A Kaggle access token, if kept locally rather than in the environment. Never commit this.
+.kaggle_token

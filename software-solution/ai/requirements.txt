@@ -1,0 +1,29 @@
+# Dependencies for the AI module. Install with:
+#
+#     python -m venv .venv && . .venv/bin/activate     # Linux / cluster
+#     pip install -r requirements.txt
+#
+# torch is NOT pinned to a build here on purpose. The version below is the CPU build used for
+# development; on a GPU node install the CUDA build that matches the node's driver FIRST, then run
+# this file -- pip will leave the existing torch in place. For example:
+#
+#     pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu124
+#
+# Check the driver with `nvidia-smi` and pick the matching cu<version> wheel index.
+
+torch==2.14.1
+torchvision==0.29.1
+
+numpy==2.5.4
+pandas==3.1.0
+pillow==13.0.0
+scikit-learn==1.9.1
+
+# Pretrained backbones for the image models and the stage-2 ViT.
+transformers==5.20.2
+
+# Per-file dataset fetching; not needed if the data is already on the node.
+kagglehub==1.0.3
+
+# Linting only.
+ruff==0.17.6

@@ -4,3 +4,7 @@
 *.tiff
 *.dcm
 raw/
+
+# Preprocessed mammograms derived from RDBMC (~211 MB at 1024px). Regenerate with
+# `python -m src.images`; the originals are fetched by `python -m src.fetch_images`.
+processed/
