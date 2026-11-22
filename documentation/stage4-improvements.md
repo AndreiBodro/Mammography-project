@@ -45,8 +45,10 @@ stated.
 Changes 1, 2, 5 and 7 are adopted. 3, 6, 9 and 10 are rejected on the evidence above. 4 is reported
 as a negative result, and the backbone is chosen on a different criterion (§5.3). 8 is kept in the
 table but not quoted as the headline (§5.8). Change 9 is the one that matters most for what comes
-next: resolution had been the project's most reliable lever through two stages, and 1536 px shows
-it has a ceiling, reached between 768 and 1536 px (§5.4).
+next: resolution had been the project's most reliable lever through two stages, and 1536 px shows it
+has a ceiling, reached between 768 and 1536 px. Two follow-up experiments in §5.4 then rejected the
+explanation we first offered for that ceiling, and found a better image branch whose advantage the
+adopted combiner cannot use.
 
 The single most important methodological point: **nothing here is decided by comparing means.** The
 fold-to-fold standard deviation is around 0.11 PR-AUC, so differences of 0.02 are invisible to a
@@ -281,17 +283,60 @@ at 768 px with batch 4, and 0.125 at 1536 px, while accuracy at 1536 px (0.617) 
 a constant "negative" predictor scores (0.623). At 1536 px the model has largely stopped predicting
 the positive class at all.
 
-**A hypothesis for why, and how to test it.** ResNet-50 downsamples by 32, so its final feature map
-is 12 x 12 at 384 px, 24 x 24 at 768 px and 48 x 48 at 1536 px, and the probe sees that map only
-after global average pooling. Raising resolution therefore does two opposing things: it gives the
-convolutional stack finer detail to work with, and it increases the number of spatial positions
-averaged into the single pooled vector, diluting a finding that occupies a small part of the breast.
-At 384 px the first effect dominates; somewhere between 768 and 1536 px the second takes over. If
-that is right, the problem is the **pooling**, not the resolution, and the prediction is testable:
-1536 px with max or attention pooling, or with tiling and aggregation over tiles, should not degrade
-this way. That experiment is listed in §10. Until it is run, the mechanism stays a hypothesis, and
-the result that stands is the measured one: **768 px is the adopted input and the resolution ladder
-stops there.**
+**A hypothesis, and the experiment that killed it.** ResNet-50 downsamples by 32, so its final
+feature map is 12 x 12 at 384 px, 24 x 24 at 768 px and 48 x 48 at 1536 px, which is 144, 576 and
+2304 positions, and the model sees that map only after global average pooling. The natural
+explanation was dilution: raising resolution gives the convolutional stack finer detail but also
+averages it over more positions, so past some size a finding occupying a small part of the breast is
+washed out faster than it is sharpened. That predicts max pooling, which keeps the strongest response
+per channel and therefore cannot dilute, would not degrade the same way.
+
+The test extracts the spatial map once per resolution and reduces it three ways in the same forward
+pass, so that every variant sees bit-identical features, then scores each with the frozen-feature
+probe:
+
+| PR-AUC, frozen ResNet-50 features, 25 folds | 384 px | 768 px | 1536 px |
+| --- | --- | --- | --- |
+| Average pooling (2048-d) | 0.597 +/- 0.102 | **0.670 +/- 0.125** | 0.611 +/- 0.102 |
+| Max pooling (2048-d) | 0.613 +/- 0.110 | 0.615 +/- 0.121 | 0.551 +/- 0.079 |
+| Both concatenated (4096-d) | 0.605 +/- 0.107 | 0.660 +/- 0.130 | 0.591 +/- 0.103 |
+
+The prediction fails in both directions. Max pooling is *worse* at the two resolutions that matter,
+by 0.055 PR-AUC at 768 px (p = 0.005) and 0.059 at 1536 px (p = 0.0002), with only a marginal
+non-significant edge at 384 px (+0.016, p = 0.28). And the 768 to 1536 px loss survives inside every
+pooling scheme: -0.059 average (p = 0.014), -0.064 max (p = 0.004), -0.069 concatenated (p = 0.003).
+
+**The degradation is in the representation, not in how it is reduced.** Whatever ImageNet features
+encode at 48 x 48 is less useful for this task than what they encode at 24 x 24, and no choice of
+pooling recovers it. The measured result stands with its mechanism narrowed rather than explained:
+**768 px is the adopted input and the resolution ladder stops there.** What would still be worth
+trying is a backbone trained at higher resolution, or tiling with a classifier per tile, neither of
+which is the same claim as "change the pooling".
+
+**The same experiment found a better image branch, which turned out not to help.** Across all three
+resolutions the frozen-feature probe beats the trained head: 0.597 against 0.552 at 384 px, 0.670
+against 0.605 at 768 px, 0.611 against 0.534 at 1536 px. So the 1536 px collapse is both
+representational and optimisational, since the representation loses 0.059 where the head loses 0.073,
+and a closed-form regularised fit is the better estimator at every resolution tried. Swapping it into
+the fusion, on the same folds, nonetheless leaves the headline where it was:
+
+| Combiner | Trained head (adopted) | Frozen probe | Δ, paired | p |
+| --- | --- | --- | --- | --- |
+| Image branch alone | 0.605 +/- 0.119 | **0.670 +/- 0.125** | +0.065 | 0.009 |
+| **`mean`** | **0.768 +/- 0.082** | 0.763 +/- 0.107 | -0.005 | 0.63 |
+| `stack_lr` | 0.727 +/- 0.107 | 0.772 +/- 0.121 | +0.045 | 0.090 |
+
+A branch 0.065 better returns nothing through `mean` and most of its value through `stack_lr`, whose
+gain over text rises from +0.034 to +0.079. This is §5.8's scale-invariance point arriving as a
+measurement instead of a caveat: the probe is a logistic regression at `C = 0.01` with balanced class
+weights, so its probabilities are on a flatter scale than a softmax head's, `mean` has no coefficient
+with which to rescale them and `stack_lr` does. The caveat predicted this, which is some evidence it
+is the right account.
+
+The adopted pipeline is therefore unchanged, and the gain is left on the table on purpose. Taking the
+probe's `stack_lr` at 0.772 would trade a result significant at p < 0.001 for one at p = 0.022, on a
+branch swap only significant at p = 0.090. Calibrating the probe's output inside each training fold,
+so that `mean` can use it, is the obvious fix and is item 1 in §10.
 
 A useful consequence is that the fusion result needs no re-running. Each earlier resolution step
 moved the fused headline, but the adopted image branch did not change this time, so §5.8 stands as
@@ -433,6 +478,8 @@ same end without inventing examples.
 | ResNet-50 probe, 384 px (image) | 0.593 +/- 0.116 | 0.552 +/- 0.117 | 0.589 | 0.429 | p = 0.004 |
 | ResNet-50 probe, 768 px (image) | 0.645 +/- 0.109 | 0.605 +/- 0.119 | 0.635 | 0.387 | p = 0.0001 |
 | ResNet-50 probe, 1536 px (rejected) | 0.575 +/- 0.117 | 0.534 +/- 0.126 | 0.617 | 0.125 | not on PR-AUC |
+| Frozen features + sklearn, 768 px | 0.692 +/- 0.119 | 0.670 +/- 0.125 | | | yes |
+| Average of text and the frozen probe | 0.795 +/- 0.094 | 0.763 +/- 0.107 | | | yes |
 | **Average of text and 768 px image** | **0.829 +/- 0.068** | **0.768 +/- 0.082** | | | yes |
 
 ### 6.2 Size and speed
@@ -610,11 +657,15 @@ comparison is not meaningful, as the task and the dataset both changed; report �
 - **No ablation of dropout, weight decay, optimiser, or individual augmentations.** The reasoning is
   in §5.5 and §5.6 and it is a resource allocation, but it does mean several hyperparameters are
   defended by argument rather than by measurement.
-- **The resolution result is now bounded on both sides, but its mechanism is not established.** 768 px
-  beats 384 px and 1536 px is significantly worse, so the adopted input is no longer a floor waiting
-  to be raised. Why it turns over is a hypothesis (§5.4) and the experiment that would test it has not
-  been run, so "768 px is best" is currently a measurement about this backbone with global average
-  pooling, not a general claim about the task.
+- **The resolution result is bounded on both sides, and its mechanism is only narrowed.** 768 px beats
+  384 px, 1536 px is significantly worse, and the loss is not the pooling, since it survives average,
+  max and concatenated reduction alike (§5.4). What remains unexplained is why ImageNet features stop
+  helping above 768 px, so "768 px is best" is a measurement about this backbone rather than a claim
+  about the task. A backbone trained at higher resolution is not ruled out.
+- **The adopted pipeline does not use the best image branch available.** The frozen-feature probe is
+  0.065 PR-AUC better than the trained head (p = 0.009) and the fused headline does not improve,
+  because `mean` cannot rescale it (§5.4). We quote what measures best end to end, which is the right
+  rule, but it means a known gain is currently unclaimed.
 - **One collection, one population, no external validation.** The adipose collection is excluded for
   the confound and licence reasons in report §5.2.
 - **Still binary, still no localisation.** The model predicts whether, not where.
@@ -625,28 +676,37 @@ The 1536 px result changes the priority order. Resolution had been the most reli
 project across two stages, and it is now spent: the useful range ends between 768 and 1536 px, and
 there is no cheap further gain to be had by rebuilding the cache larger. What replaces it:
 
-1. **Pooling, not resolution.** The §5.4 hypothesis says the 1536 px collapse is global average
-   pooling diluting a local finding over 48 x 48 positions, not the extra pixels being useless. The
-   test is 1536 px with max or attention pooling, or tiling the mammogram and aggregating over tiles,
-   which is also what report §4.7 proposed for stage 2 and what the comparable literature does. If
-   the hypothesis holds, the resolution ladder reopens with a different head; if it does not, 768 px
-   is the task's ceiling for a whole-image probe and the effort belongs elsewhere.
-2. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. This moved up the list,
-   because it now also serves as evidence for or against the pooling hypothesis: a saliency map
-   concentrated on a small region would support it, a diffuse one would not. It is read against the
-   known constraint that the axilla is often outside a standard CC or MLO field of view.
-3. **The scikit-learn probe at each resolution**, as the control described in §5.1. At 1536 px it
-   answers a specific question cheaply: if the closed-form probe on 1536 px features also collapses,
-   the representation is the problem, while if only the trained head collapses, the optimisation is.
-4. **Multilingual sentence embeddings** in place of TF-IDF for the text branch, which would also
-   remove the 883-feature vocabulary's dependence on one reader's phrasing (§6.3).
-5. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
-   dimensions each, which is where §5.7's dimensionality-reduction question becomes live.
+1. **Calibrate the image branch inside each training fold.** The probe is already 0.065 PR-AUC better
+   than the adopted head and `mean` throws all of it away because it cannot rescale a branch (§5.4).
+   Platt scaling or isotonic regression fitted on the training split only, never on the test fold, is
+   not transductive and costs nothing to run. It is the cheapest unclaimed gain in the project, and
+   if it works the headline moves without any new training.
+2. **Improve the text branch, which has never been touched.** It is the stronger of the two at 0.693
+   PR-AUC against the image branch's 0.605, and its hyperparameters were chosen once and never
+   searched: `min_df`, `max_df`, the n-gram range and `C` are all at their initial values. A grid
+   inside the folds costs seconds of CPU rather than GPU hours. §5.8 shows the fused result tracks
+   branch quality, so the dominant branch is where the remaining headline movement most likely is.
+   Multilingual sentence embeddings are the larger version of the same idea and would also reduce the
+   883-feature vocabulary's dependence on one reader's phrasing (§6.3).
+3. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. It no longer has a hypothesis
+   to adjudicate, since §5.4 settled that question, but it remains a graded criterion and the only
+   way to say anything about *where* the branch looks. It is read against the known constraint that
+   the axilla is often outside a standard CC or MLO field of view.
+4. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
+   dimensions each, which is where §5.7's dimensionality-reduction question becomes live. The probe
+   result makes this more attractive than it was: the image side's frozen features already support a
+   better classifier than the trained head, so working with the features directly rather than with
+   the head's probabilities is a reasonable direction.
+5. **A backbone trained at higher resolution, or per-tile classification.** §5.4 rules out pooling as
+   the explanation for the 1536 px collapse but not resolution itself, since ImageNet backbones are
+   trained at 224 px and may simply have nothing useful to say about a 48 x 48 feature grid. This is
+   the expensive option and it is listed last for that reason.
 
 Cross-attention between the two modalities is explicitly **not** planned at this cohort size.
 
-Items 1 and 3 are the ones that could still move the headline. Items 2, 4 and 5 are improvements to
-transparency and to the text branch, neither of which the 1536 px result touches.
+Items 1 and 2 are the ones that could still move the headline, and both are cheap. Item 3 is graded
+regardless of what it finds. Items 4 and 5 are larger pieces of work whose value depends on how 1
+and 2 turn out.
 
 ## Reproducing any of this
 
@@ -657,6 +717,7 @@ transparency and to the text branch, neither of which the 1536 px result touches
 | Backbone comparison | `python -m src.image_baseline --backbone all --epochs 30 --input-size 384` |
 | Fusion | `python -m src.fusion --backbone resnet50 --image-metrics <path>` |
 | Frozen-feature control | `python -m src.feature_probe` |
+| Pooling comparison and the probe-as-branch fusion check | `python -m src.pooling_probe --fusion` |
 | Cache at a new size | `python -m src.images --size 1536` |
 
 Pass `--backbone resnet50` to `src.fusion` explicitly. Left bare it auto-selects on best mean PR-AUC,

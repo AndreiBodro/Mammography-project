@@ -734,15 +734,45 @@ calibrated null on 13 of 25 folds (p = 0.46) against 768 px's 20 of 25 (p = 0.00
 monotonically with resolution (0.429 → 0.387 → 0.303 → 0.125), and accuracy at 1536 px (0.617) lands
 just below what a constant "negative" predictor scores (0.623).
 
-**A hypothesis, stated as one.** ResNet-50 downsamples by 32, so the final feature map is 12 × 12 at
-384 px, 24 × 24 at 768 px and 48 × 48 at 1536 px, and the probe sees it only after global average
-pooling. Higher resolution therefore both sharpens the convolutional features and averages them over
-more positions, diluting a finding that occupies a small part of the breast; somewhere between 768
-and 1536 px the second effect overtakes the first. If that is right the limitation is the pooling
-rather than the resolution, and the test is 1536 px with max or attention pooling, or with tiling and
-aggregation — which is also what §4.7 proposed for stage 2. Until that is run, the standing result is
-the measured one: **768 px is adopted and the resolution ladder stops there.** The fused figures in
-§5.6 are unaffected, since the adopted image branch did not change.
+**A hypothesis, tested and rejected.** ResNet-50 downsamples by 32, so the final feature map is
+12 × 12 at 384 px, 24 × 24 at 768 px and 48 × 48 at 1536 px — 144, 576 and 2304 positions — and the
+model sees it only after global average pooling. The natural explanation was dilution: past some
+size, averaging a locally-concentrated finding over more positions costs more than the extra detail
+buys. That predicts max pooling, which keeps the strongest response per channel and so cannot
+dilute, would not degrade the same way.
+
+It does not survive the test. Extracting the spatial map once per resolution and reducing it three
+ways in the same forward pass, so that every variant sees bit-identical features, and scoring each
+with the frozen-feature probe of §5.5:
+
+| Frozen ResNet-50 features, probe, 5 × 5 folds | 384 px | 768 px | 1536 px |
+| --- | --- | --- | --- |
+| Average pooling (2048-d) | 0.597 ± 0.102 | **0.670 ± 0.125** | 0.611 ± 0.102 |
+| Max pooling (2048-d) | 0.613 ± 0.110 | 0.615 ± 0.121 | 0.551 ± 0.079 |
+| Both concatenated (4096-d) | 0.605 ± 0.107 | 0.660 ± 0.130 | 0.591 ± 0.103 |
+
+(PR-AUC. The probe's `C = 0.01` was fixed for 2048 features, so the concatenated row is secondary.)
+
+Max pooling is **worse**, not better, at both of the resolutions that matter: −0.055 PR-AUC at
+768 px (p = 0.005) and −0.059 at 1536 px (p = 0.0002), with only a marginal and non-significant edge
+at 384 px (+0.016, p = 0.28). More decisively, the 768 → 1536 px loss survives inside every pooling
+scheme: −0.059 with average pooling (p = 0.014), −0.064 with max (p = 0.004), −0.069 concatenated
+(p = 0.003). **The degradation is in the representation, not in how it is pooled.** Whatever
+ResNet-50's ImageNet features encode at 48 × 48, it is less useful for this task than what they
+encode at 24 × 24, and no choice of reduction recovers it.
+
+The standing result is therefore the measured one, now with its mechanism narrowed rather than
+explained: **768 px is adopted and the resolution ladder stops there.** The fused figures in §5.6 are
+unaffected, since the adopted image branch did not change.
+
+The same experiment turned up something the pooling question had obscured, which §5.5's probe control
+makes unavoidable: the probe reaches **0.670 PR-AUC at 768 px against the trained head's 0.605**, and
+beats it at every resolution (0.597 against 0.552 at 384 px, 0.611 against 0.534 at 1536 px). Two
+readings follow. The 1536 px collapse is *both* representational and optimisational — the
+representation loses 0.059 and the trained head loses 0.073 — so the head is not merely inheriting a
+worse input. And a closed-form regularised fit is a better estimator than SGD on a linear head at
+every resolution we have tried, which §5.5 noted at 384 px and treated as a curiosity. §5.6 reports
+what happens when the branch is swapped.
 
 ### 5.6 Does imaging add anything to text? (fusion)
 
@@ -806,6 +836,34 @@ per-fold scores of `text_only` and `image_only` reproduce each branch's own repo
 (maximum difference 0.0); fusing a branch with itself returns that branch unchanged; and a branch of
 pure noise produces no gain.
 
+#### A better branch that does not make a better fusion
+
+§5.5 found the frozen-feature probe to be the stronger image branch, by 0.065 PR-AUC on 16 of 25
+folds (p = 0.009). Feeding it to the same combiners, on the same folds, does **not** improve the
+result this report quotes:
+
+| Combiner | With the trained head (adopted) | With the frozen probe | Δ, paired | p |
+| --- | --- | --- | --- | --- |
+| Image branch alone | 0.605 ± 0.119 | **0.670 ± 0.125** | +0.065 | 0.009 |
+| **`mean`** | **0.768 ± 0.082** | 0.763 ± 0.107 | −0.005 | 0.63 |
+| `stack_lr` | 0.727 ± 0.107 | 0.772 ± 0.121 | +0.045 | 0.090 |
+| `rank_mean` (transductive) | 0.740 ± 0.096 | 0.779 ± 0.090 | | |
+| `stack_lr_calibrated` (transductive) | 0.741 ± 0.096 | 0.782 ± 0.105 | | |
+
+A 0.065 better branch buys **nothing** through `mean` and most of its value through `stack_lr`, whose
+gain over text rises from +0.034 to +0.079. That is the scale-invariance limitation stated three
+paragraphs above, arriving as a measurement rather than a caveat: the probe is a logistic regression
+at `C = 0.01` with balanced class weights, so its probabilities sit on a different and flatter scale
+than a softmax head's, and `mean` has no coefficient with which to reweight them while `stack_lr`
+does. The prediction that paragraph made was correct, which is some evidence the account is right.
+
+The adopted pipeline is therefore **unchanged**: `mean` over the trained head, 0.768 PR-AUC. Quoting
+the probe's `stack_lr` at 0.772 instead would be trading a result significant at p < 0.001 for one at
+p = 0.022, on a branch swap that is itself only p = 0.090, and the two transductive rows are not
+quotable at all for the reasons given above. The concrete next experiment is to calibrate the probe's
+output *inside each training fold* so that `mean` can use the better branch, which is not transductive
+and costs nothing; see §7.
+
 
 ### 5.7 Limitations
 
@@ -835,10 +893,15 @@ modelling:
 - **Resolution mattered more than anything else we tried, and it is now exhausted.** 384 px → 768 px
   gained +0.055 PR-AUC with the batch-size confound controlled (§5.5), more than any other single
   change at this stage and consistent with §4.7's independent finding at stage 2. 768 px → 1536 px
-  then *lost* 0.073 PR-AUC on 22 of 25 folds. So the figures in §5.5 and §5.6 are no longer a floor
-  waiting to be raised by a bigger input — but why the curve turns over is a hypothesis about global
-  average pooling (§5.5), not an established mechanism, so "768 px is best" is a measurement about
-  this backbone and this head rather than a claim about the task.
+  then *lost* 0.073 PR-AUC on 22 of 25 folds, and the loss survives every pooling scheme we tried, so
+  it is the representation and not the reduction (§5.5). We can say where the useful range ends for
+  this backbone; we cannot say why ImageNet features stop helping above 768 px, and nothing here rules
+  out a backbone trained at higher resolution behaving differently.
+- **The image branch is not the best estimator available on its own features.** A closed-form
+  regularised fit beats the trained head at every resolution tried, by 0.065 PR-AUC at the adopted
+  768 px (§5.6), and the fused headline nonetheless does not improve, because `mean` cannot rescale
+  the better branch. The pipeline we quote is the one that measures best end to end, not the one with
+  the best components.
 - **Still binary, still no localisation.** As at stage 2, the model predicts whether, not where.
 
 ---
@@ -922,18 +985,16 @@ layers still updating their running statistics — and it was caught only by a c
 mathematically equivalent routes to the same model (§5.5). We had a careful reflex for results that
 looked too good and none for a result that looked implausibly bad.
 
-**Stage 4.** Two improvements, in priority order, and stage 3 settled which of them is which.
-Raising the adenopathy branch from 384 px to 768 px gained more than any other change tried, but
-1536 px then *lost* 0.073 PR-AUC on 22 of 25 folds (§5.5), so simply enlarging the input is spent as
-a lever. First, **raise the effective resolution without averaging it away** — tile each mammogram at
-native resolution, or replace global average pooling with max or attention pooling, instead of
-downsampling (or upsampling) the whole image into one pooled vector. 38% of our annotated lesions are
-smaller than a single ViT patch at 224 px (§4.7), and the 1536 px collapse is consistent with the
-opposite failure at the other end, a small finding diluted across 48 × 48 pooled positions. This is
-still the change most likely to move the metrics, but the reason is now pooling rather than pixels.
-Second, **explainability** (Grad-CAM or attention rollout) to turn the classifier into a localiser,
-which both satisfies the explainability criterion, gives direct evidence for or against that pooling
-account, and makes the red
+**Stage 4.** Resolution is spent as a lever and we know it: 384 px → 768 px gained more than any
+other change tried, 1536 px then *lost* 0.073 PR-AUC on 22 of 25 folds, and swapping average pooling
+for max or for both concatenated does not recover it (§5.5). Three things replace it, in priority
+order. First, **calibrate the image branch inside each training fold**, because the probe is already
+0.065 PR-AUC better than the adopted head and all of that gain is currently thrown away by a combiner
+that cannot rescale it (§5.6). It is the cheapest unclaimed gain in the project and it is not
+transductive. Second, **improve the text branch**, which is the stronger of the two and the one whose
+hyperparameters have never been searched; §5.6 shows the fused result tracks branch quality, so the
+dominant branch is where to look. Third, **explainability** (Grad-CAM or attention rollout) to turn
+the classifier into a localiser, which satisfies the explainability criterion and makes the red
 overlay in the application meaningful.
 
 **Stage 5.** Replace `mock_model.predict()` with the trained model behind the existing API contract.

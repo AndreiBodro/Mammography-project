@@ -248,10 +248,27 @@ confound controlled**, because each needed a smaller batch to fit in 8 GB: batch
 worth −0.002 PR-AUC (p = 0.40) and batch 8 → 4 at 768 px is worth +0.001 (p = 0.72), so both the gain
 and the loss are resolution. **Any run that lowers the batch to fit a bigger input owes this control.**
 
-The working hypothesis for the turnover is pooling, not pixels: resnet50's final feature map is
-12 × 12 / 24 × 24 / 48 × 48 at those three inputs and the probe sees it only after global average
-pooling, so past some point extra resolution dilutes a local finding across more positions than it
-sharpens. Untested — it predicts that max or attention pooling, or tiling, would not degrade this way.
+**It is not the pooling.** That was the first hypothesis (resnet50's final map is 12 × 12 / 24 × 24 /
+48 × 48 at those inputs and is only ever seen average-pooled, so bigger inputs might dilute a local
+finding across more positions than they sharpen). Tested by reducing the same spatial map three ways
+in one forward pass, scored with the frozen-feature probe:
+
+| PR-AUC, frozen features | 384 px | 768 px | 1536 px |
+| ----------------------- | ------ | ------ | ------- |
+| average pooling | 0.597 ± 0.102 | **0.670 ± 0.125** | 0.611 ± 0.102 |
+| max pooling | 0.613 ± 0.110 | 0.615 ± 0.121 | 0.551 ± 0.079 |
+| both concatenated | 0.605 ± 0.107 | 0.660 ± 0.130 | 0.591 ± 0.103 |
+
+Max pooling is worse at 768 px (−0.055, p = 0.005) and at 1536 px (−0.059, p = 0.0002), and the
+768 → 1536 loss survives every scheme (−0.059 / −0.064 / −0.069, all p < 0.015). The degradation is
+in the representation, not the reduction. Don't re-test pooling; a backbone trained at higher
+resolution, or per-tile classification, is the untried direction.
+
+**The probe beats the trained head at every resolution** (0.670 vs 0.605 PR-AUC at 768 px, p = 0.009)
+and fusion still does not improve: `mean` goes 0.768 → 0.763 (p = 0.63) because it cannot rescale a
+branch, while `stack_lr` goes 0.727 → 0.772. Adopted pipeline unchanged; calibrating the probe inside
+the training fold is the open lead.
+
 Build a cache before raising the input (`python -m src.images --size N`); the dataset now raises
 rather than silently upsample from a smaller cache.
 

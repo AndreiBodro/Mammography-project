@@ -310,12 +310,32 @@ merely weaker. Artifacts: `~/mirpr-runs/res1536_resnet50/` and `~/mirpr-runs/bat
 `artifacts/fusion_metrics.json` still matches its source. Earlier resolution steps did move the fused
 headline, which is why this is worth stating rather than assuming.
 
-**Next:** the hypothesis is that the turnover is **global average pooling**, not resolution —
-resnet50's final map is 12×12 / 24×24 / 48×48 at 384 / 768 / 1536px and the probe sees it only
-pooled, so extra resolution eventually dilutes a local finding faster than it sharpens it. Test with
-max or attention pooling, or tiling, at 1536px. Cheap partial check first: `feature_probe` at 1536px
-(`~/mirpr-runs/probe_highres.sh`, written but never launched) separates a representation problem from
-an optimisation one.
+**The pooling hypothesis was tested and is dead — do not re-run it.** The idea was that global
+average pooling dilutes a local finding across 144 / 576 / 2304 positions at 384 / 768 / 1536px.
+Reducing the same spatial map three ways in one forward pass (so avg and max see bit-identical
+features) and scoring each with the probe:
+
+| PR-AUC, frozen features | 384px | 768px | 1536px |
+| --- | --- | --- | --- |
+| avg | 0.597 ± 0.102 | **0.670 ± 0.125** | 0.611 ± 0.102 |
+| max | 0.613 ± 0.110 | 0.615 ± 0.121 | 0.551 ± 0.079 |
+| both | 0.605 ± 0.107 | 0.660 ± 0.130 | 0.591 ± 0.103 |
+
+Max is **worse** at 768px (−0.055, p = 0.005) and 1536px (−0.059, p = 0.0002), and the 768 → 1536
+loss survives all three schemes (−0.059 / −0.064 / −0.069, p = 0.014 / 0.004 / 0.003). It is the
+representation, not the reduction. Reproduce with `python -m src.pooling_probe`.
+
+**The probe beats the trained head at every resolution, and fusion does not benefit.** 0.670 vs 0.605
+PR-AUC at 768px (+0.065, 16/25, p = 0.009), 0.597 vs 0.552 at 384px, 0.611 vs 0.534 at 1536px. But
+swapping it into fusion: `mean` 0.768 → 0.763 (p = 0.63), `stack_lr` 0.727 → 0.772 (p = 0.090). `mean`
+cannot rescale a branch on a different probability scale, which is the §5.6 caveat measured. **Adopted
+pipeline unchanged.**
+
+**Next, in order:** (1) calibrate the probe inside each training fold (Platt or isotonic, train split
+only — not transductive) and re-test `mean`; this is the cheapest unclaimed gain and needs no GPU.
+(2) Search the text branch's hyperparameters, never once tuned, seconds per config on CPU, and it is
+the stronger branch. (3) Grad-CAM, still a graded criterion. `~/mirpr-runs/probe_highres.sh` is now
+redundant — the pooling test covered 384/768/1536 in one pass.
 
 ### Step 3 — Late fusion (the actual research question)
 
