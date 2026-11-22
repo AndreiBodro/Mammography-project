@@ -78,7 +78,11 @@ def stratified_split(
     return parts
 
 
-def build_transforms(train: bool) -> transforms.Compose:
+def build_transforms(
+    train: bool,
+    mean: tuple[float, float, float] = _MEAN,
+    std: tuple[float, float, float] = _STD,
+) -> transforms.Compose:
     """Augmentation for training, a deterministic resize for evaluation.
 
     Horizontal flipping is safe here because left and right breasts are already mirror images of
@@ -94,11 +98,11 @@ def build_transforms(train: bool) -> transforms.Compose:
     else:
         steps = [transforms.Resize((INPUT_SIZE, INPUT_SIZE))]
 
-    # Grayscale is expanded to three channels because the pretrained ViT expects RGB input.
+    # Grayscale is expanded to three channels for the pretrained image classifiers.
     steps += [
         transforms.Grayscale(num_output_channels=3),
         transforms.ToTensor(),
-        transforms.Normalize(_MEAN, _STD),
+        transforms.Normalize(mean, std),
     ]
     return transforms.Compose(steps)
 
@@ -106,10 +110,17 @@ def build_transforms(train: bool) -> transforms.Compose:
 class MammogramDataset(Dataset):
     """Serves the stored PNGs with their binary label."""
 
-    def __init__(self, records: list[Record], train: bool, image_dir: Path = IMAGE_DIR) -> None:
+    def __init__(
+        self,
+        records: list[Record],
+        train: bool,
+        image_dir: Path = IMAGE_DIR,
+        mean: tuple[float, float, float] = _MEAN,
+        std: tuple[float, float, float] = _STD,
+    ) -> None:
         self.records = records
         self.image_dir = image_dir
-        self.transform = build_transforms(train)
+        self.transform = build_transforms(train, mean=mean, std=std)
 
     def __len__(self) -> int:
         return len(self.records)
