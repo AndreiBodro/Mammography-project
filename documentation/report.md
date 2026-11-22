@@ -816,6 +816,66 @@ worse input. And a closed-form regularised fit is a better estimator than SGD on
 every resolution we have tried, which §5.5 noted at 384 px and treated as a curiosity. §5.6 reports
 what happens when the branch is swapped.
 
+#### Where the branch looks, and whether it is the axilla
+
+This closes the explainability criterion, and it was built to test §5.7's claim rather than to
+produce pictures. That claim is that the branch partly infers nodal status from the *primary tumour*,
+because a standard view often does not contain the axilla. Saliency can speak to it.
+
+**Grad-CAM is exact here, not an approximation.** For a linear head on globally average-pooled
+features, the gradient of a logit with respect to a feature-map cell is `W[c,k] / (H·W)`, constant
+across positions, so Grad-CAM's channel weights reduce to the head's own weights and the method
+collapses to the original CAM. The implementation backpropagates anyway and asserts agreement with
+the closed form: maximum disagreement **1.1 × 10⁻⁶**. Weights are taken on the logit *difference*,
+since with two logits only the difference moves the probability. Every map comes from a head fitted
+without that image's fold, and the head scores ROC 0.664 / PR 0.564 on repeat 0 against the adopted
+branch's 0.645 / 0.605 over all 25, so it is a fair stand-in.
+
+After laterality standardisation the chest wall is always the left edge, so the axilla, when in
+frame, is the upper-left corner. Measuring the share of CAM mass there:
+
+| Share of CAM mass, upper-left quadrant | n | Quadrant | Upper-left ninth |
+| --- | --- | --- | --- |
+| A uniform map would give | | 0.250 | 0.111 |
+| All images | 142 | 0.349 | 0.187 |
+| **Positives** | 48 | **0.390** | 0.218 |
+| **Negatives** | 94 | **0.327** | 0.170 |
+| MLO views | 114 | 0.357 | 0.199 |
+| CC views | 27 | 0.305 | 0.157 |
+
+The branch does concentrate on that corner, well above uniform, and **positives significantly more
+than negatives (Mann-Whitney p = 0.014)**. MLO views, where the axilla can appear, concentrate there
+more than CC views, where it essentially cannot. Taken at face value this *complicates* §5.7: the
+branch is not simply reading the primary tumour, and what separates its positives from its negatives
+is partly attention to the region where nodes would be.
+
+Three things stop that from being a strong claim, and they are why this subsection is hedged.
+
+- **The map is not robust to the head.** A frozen-feature probe on identical features produces CAMs
+  agreeing with the trained head's at a median Spearman of only **0.340**, and as low as −0.102 on
+  some images. Two equally defensible linear readouts of the same representation disagree about where
+  the evidence is, so "where the branch looks" is not a well-identified quantity at this sample size.
+- **The region is a proxy, not a segmentation.** The upper-left quadrant contains the axilla when it
+  is in frame, but it also contains upper chest-wall tissue. Nothing here localises a node.
+- **Edge responses are visible.** Several maps put mass on the skin line and the nipple, which is a
+  familiar CAM artefact rather than anatomy.
+
+The per-example overlays are consistent with the aggregate: on the breast where the image branch
+rescued a positive the text missed, mass sits upper-left (0.466); on the worst miss it sits on the
+skin line instead (0.166, below uniform).
+
+An independent version of the same test avoids saliency entirely. If nodal evidence comes from the
+axilla, MLO views should outperform CC views. They do, ROC 0.646 against 0.509 — but on 27 CC
+breasts holding 5 positives, which resolves nothing. The test is underpowered rather than negative,
+and PR-AUC cannot be compared across those rows at all because the two subsets have different
+prevalence (37.7% against 18.5%).
+
+A small data note the project had not recorded: the 142 images are **114 MLO, 27 CC and one
+tangential (TAN)** view, not two view types as assumed.
+
+Overlays are written to a directory of the caller's choosing and are **not committed**, because they
+are patient images; regenerate with `python -m src.gradcam --render <dir>`.
+
 ### 5.6 Does imaging add anything to text? (fusion)
 
 This is the question the stage was built to answer. Both branches produce out-of-fold predictions on
@@ -957,9 +1017,12 @@ modelling:
   breast; the axillary nodes are at the edge of the field or outside it. The image branch is
   therefore partly being asked to infer nodal status from the *primary tumour's* appearance — a real
   signal, since size and spiculation correlate with nodal spread, but an indirect one. It is a
-  property of the data, not of the backbone. Note though that the resolution result below complicates
-  any claim that this *fully* explains the ceiling: if the branch were limited only by the axilla
-  being absent from the frame, sharpening the frame should not have helped as much as it did.
+  property of the data, not of the backbone. Two results complicate any claim that this *fully*
+  explains the ceiling. If the branch were limited only by the axilla being absent from the frame,
+  sharpening the frame should not have helped as much as it did. And the saliency analysis in §5.5
+  finds CAM mass concentrated on the upper-left corner, where the axilla would be, significantly
+  more for positives than negatives (p = 0.014) — though that map is only weakly robust to which
+  linear head produces it, so it qualifies the claim rather than overturning it.
 - **114 breasts, 43 positive.** One breast is worth roughly 0.9 percentage points, so every interval
   quoted here is wide. The 5 × 5 repeated protocol and the calibrated null are what make modest
   differences interpretable at all, and they are the reason this report quotes paired tests rather

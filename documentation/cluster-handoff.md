@@ -371,13 +371,42 @@ only +0.015 over untuned settings. Note the untuned settings are *not* arbitrary
 an upper bound for a large grid. It is the same magnitude as the 0.021 we declined to claim in §5.6,
 which is the strongest available argument for having left the headline at 0.768.
 
-**Next, in order:** (1) **More breasts** — now the binding constraint, not a preference. Three
-separate results point at it: a 0.021 difference the cohort cannot resolve, a 0.023 selection bias of
-the same size, and a tuning failure caused directly by having ~91 training breasts. Adipose takes
-114 → ~200; the blocker is the "Unknown" licence plus the collection confound, not compute. (2)
-Grad-CAM, still a graded criterion and still unimplemented. (3) Feature-level fusion and a
-higher-resolution backbone, both better attempted on a larger cohort.
-`~/mirpr-runs/probe_highres.sh` is redundant: the pooling test covers 384/768/1536 in one pass.
+**Grad-CAM is now implemented and the explainability criterion is closed.**
+`python -m src.gradcam --render <dir>`. For a linear head on pooled features Grad-CAM is **exact**,
+not approximate — the per-cell gradient is `W[c,k]/(H·W)`, constant in space, so it collapses to the
+original CAM; the module backpropagates anyway and asserts agreement (max 1.1e-06). Heads are seeded
+(`torch.manual_seed`) because an unseeded head moves every number below.
+
+Chest wall is on the left after standardisation, so the axilla is the upper-left corner:
+
+| CAM mass, upper-left | n | quadrant | ninth |
+| --- | --- | --- | --- |
+| uniform | | 0.250 | 0.111 |
+| all | 142 | 0.349 | 0.187 |
+| **positives** | 48 | **0.390** | 0.218 |
+| **negatives** | 94 | **0.327** | 0.170 |
+| MLO | 114 | 0.357 | 0.199 |
+| CC | 27 | 0.305 | 0.157 |
+
+Positives vs negatives **Mann-Whitney p = 0.014**. This *complicates* the §5.7 "axilla is out of
+frame" reading. **But do not lean on it:** a frozen-probe head on identical features gives CAMs
+agreeing at only median Spearman 0.340 (min −0.102), the quadrant is a proxy that also contains
+chest-wall tissue, and skin-line edge artefacts are visible. Saliency-free version: MLO ROC 0.646 vs
+CC 0.509, but CC is 27 breasts with 5 positives — underpowered, and PR-AUC is not comparable across
+those rows (prevalence 37.7% vs 18.5%).
+
+**Overlays are patient images and are NOT committed.** They go wherever `--render` points;
+`~/mirpr-runs/cam/` was used. Data note: views are **114 MLO, 27 CC and 1 TAN** — a tangential view
+exists, which the project had not recorded.
+
+**Next, in order:** (1) **More breasts** — the binding constraint, not a preference. Three results
+point at it: a 0.021 difference the cohort cannot resolve, a 0.023 selection bias of the same size,
+and a tuning failure caused directly by ~91 training breasts. Adipose takes 114 → ~200; the blocker
+is the "Unknown" licence plus the collection confound, not compute. (2) Coarse **axilla annotations**
+on the MLO views, which would turn §6.5's quadrant proxy into a real measurement — annotation work,
+not modelling. (3) Feature-level fusion and a higher-resolution backbone, both better on a larger
+cohort. `~/mirpr-runs/probe_highres.sh` is redundant: the pooling test covers 384/768/1536 in one
+pass.
 
 ### Step 3 — Late fusion (the actual research question)
 

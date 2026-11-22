@@ -281,6 +281,21 @@ and costs the branch 0.057 PR-AUC, so don't use it.
 
 Reproduce: `python -m src.pooling_probe --fusion` and `python -m src.probe_calibration`.
 
+**Grad-CAM is exact for this branch, not approximate.** A linear head on globally average-pooled
+features has constant gradient `W[c,k]/(H·W)` per feature-map cell, so Grad-CAM reduces to the
+original CAM; `src/gradcam.py` backpropagates anyway and asserts the two agree (max 1.1e-06).
+Laterality standardisation puts the chest wall on the left, so the axilla is the upper-left corner:
+
+| CAM mass, upper-left quadrant | n | share |
+| ----------------------------- | - | ----- |
+| uniform map would give | | 0.250 |
+| **positives** | 48 | **0.390** |
+| **negatives** | 94 | **0.327** |
+
+Mann-Whitney **p = 0.014**. This complicates the "axilla is out of frame" reading, but do not lean on
+it: a frozen-probe head on identical features produces CAMs agreeing only at median Spearman 0.340.
+Overlays are patient images and are **not committed** — `python -m src.gradcam --render <dir>`.
+
 **Tuning the text branch does not help, and measuring that gave us a selection bias.** Six settings
 (`sublinear_tf`, `min_df`, `max_df`, n-gram range, stop words, `C`) were never searched. Searched two
 ways over 288 configurations:

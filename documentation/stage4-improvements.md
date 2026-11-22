@@ -46,6 +46,7 @@ stated.
 | 13 | Platt calibration of the probe, fitted in-fold | ensembling | +0.097 over text, +0.021 over the adopted pipeline | 0.001 / **0.35** |
 | 14 | Hyperparameter search of the text branch, nested CV (rejected) | hyperparameter | **-0.008** against settings never searched | 0.26 |
 | 15 | The same search scored on the reported folds | *measurement of bias* | +0.015, of which **+0.023 is selection optimism** | |
+| 16 | Grad-CAM on the adopted image branch | explainability | positives put more CAM mass on the axillary corner than negatives | 0.014 |
 
 Changes 1, 2, 5 and 7 are adopted. 3, 6, 9, 10 and 11 are rejected on the evidence above. 4 is
 reported as a negative result, and the backbone is chosen on a different criterion (§5.3). 8 is kept
@@ -607,8 +608,8 @@ can be built even if the accuracy holds up.
 | --- | --- | --- |
 | TF-IDF + logistic regression | One signed weight per n-gram; a prediction decomposes exactly into the terms present in that report | available now, inspected below |
 | TF-IDF + random forest | Impurity or permutation importances per n-gram, no signed per-case decomposition | not inspected |
-| ResNet-50 linear probe | Nothing implemented. A linear head on 2048 pooled features has weights, but a pooled feature has no location, so the weights do not say where in the breast the evidence is | **gap, see below** |
-| Average of the two | Inherits both: the text half is fully decomposable, the image half is not | partial |
+| ResNet-50 linear probe | Grad-CAM, which for this architecture is *exact* rather than approximate; per-image saliency plus an aggregate measurement of where the mass falls | implemented, §6.5 |
+| Average of the two | Inherits both: the text half decomposes exactly, the image half localises only weakly | both halves addressed |
 
 The text model's weights are directly readable, and reading them is informative in a way that is not
 entirely comfortable. Fitting the adopted pipeline on all 114 reports (in-sample, for inspection
@@ -635,15 +636,7 @@ grounds: the report was written by the radiologist who also set the label, so th
 how much of an expert's assessment survives in their prose. Transparency here is what makes that
 diagnosable, and it is the strongest argument for the criterion.
 
-The image branch has **no explainability implemented**, and this is the clearest gap in the stage-4
-work. Grad-CAM is the right tool and is straightforward on a ResNet, but it attaches to a
-convolutional feature map rather than to the pooled vector the head consumes, so it needs a small
-amount of new code rather than a configuration change. It is specified in §10. Until it exists, any
-claim about *what* the image branch looks at would be speculation, and none is made. Note also that
-the gradient-based attribution will be interpreted against a known constraint: the axilla is often at
-the edge of a standard CC or MLO view or outside it, so a saliency map concentrated on the primary
-tumour rather than the axilla would confirm the §5.7 reading that the branch infers nodal status
-indirectly, rather than being a failure of the attribution method.
+The image branch's side is covered in §6.5, which was the last gap in this stage and is now closed.
 
 ### 6.4 The model carried into stage 5
 
@@ -663,6 +656,51 @@ more than the flexibility `stack_lr` buys.
 The honest caveat for anyone integrating it: the fused probabilities are compressed toward 0.5 (§7),
 so the model should be presented as a ranking or a graded risk indicator rather than as a hard
 positive/negative decision at a 0.5 threshold.
+
+### 6.5 Grad-CAM on the image branch
+
+Built to test a claim rather than to produce pictures. Report §5.7 argues the branch partly infers
+nodal status from the primary tumour, because a standard view often does not contain the axilla.
+
+**Grad-CAM is exact for this architecture.** With a linear head on globally average-pooled features
+the gradient of a logit with respect to a feature-map cell is `W[c,k] / (H·W)`, constant across
+positions, so the channel weights reduce to the head's own weights and Grad-CAM collapses to the
+original CAM. The code backpropagates anyway and asserts agreement with the closed form: maximum
+disagreement 1.1e-06. Weights are taken on the logit difference, since with two logits only the
+difference moves the probability. Every map comes from a head fitted without that image's fold.
+
+After laterality standardisation the chest wall is the left edge, so the axilla, when in frame, is
+the upper-left corner:
+
+| Share of CAM mass, upper-left | n | Quadrant | Ninth |
+| --- | --- | --- | --- |
+| uniform map | | 0.250 | 0.111 |
+| all images | 142 | 0.349 | 0.187 |
+| **positives** | 48 | **0.390** | 0.218 |
+| **negatives** | 94 | **0.327** | 0.170 |
+| MLO | 114 | 0.357 | 0.199 |
+| CC | 27 | 0.305 | 0.157 |
+
+Mass concentrates there well above uniform, and positives significantly more than negatives
+(Mann-Whitney **p = 0.014**). MLO views, where the axilla can appear, concentrate more than CC views,
+where it cannot. That complicates §5.7 rather than confirming it: what distinguishes the branch's
+positives is partly attention to the region where nodes would be.
+
+Three limits keep this hedged. **The map is not robust to the head**: a frozen-feature probe on
+identical features yields CAMs agreeing with the trained head's at a median Spearman of 0.340, as
+low as -0.102, so two defensible readouts of the same representation disagree about where the
+evidence is. **The region is a proxy**, containing upper chest-wall tissue as well as the axilla;
+nothing here localises a node. **Edge responses are visible** on the skin line and nipple, a familiar
+CAM artefact.
+
+A saliency-free version of the test: if nodal evidence comes from the axilla, MLO should beat CC. It
+does, ROC 0.646 against 0.509, but on 27 CC breasts with 5 positives, so it resolves nothing.
+PR-AUC cannot be compared across those rows, since the subsets differ in prevalence (37.7% against
+18.5%).
+
+Overlays are **not committed**, being patient images; regenerate with
+`python -m src.gradcam --render <dir>`. A data note: the 142 images are 114 MLO, 27 CC and one
+tangential view, not two view types as the project had assumed.
 
 ## 7. Worked examples
 
@@ -743,7 +781,10 @@ comparison is not meaningful, as the task and the dataset both changed; report �
 - **114 breasts, 43 positive.** One breast is worth about 0.9 percentage points. Every interval here
   is wide, and the repeated protocol plus the calibrated null are what make modest differences
   interpretable at all.
-- **No image-branch explainability yet**, so criterion three is only half met (§6.3).
+- **Explainability is implemented but weakly identified.** §6.5 closes the criterion and produces a
+  significant result (positives concentrate on the axillary corner, p = 0.014), but a different
+  linear head on identical features disagrees about where the evidence is (median Spearman 0.340).
+  The criterion is met; the saliency should not be leaned on hard.
 - **No ablation of dropout, weight decay, optimiser, or individual augmentations.** The reasoning is
   in §5.5 and §5.6 and it is a resource allocation, but it does mean several hyperparameters are
   defended by argument rather than by measurement. §5.9 is some evidence the allocation was right: a
@@ -775,10 +816,10 @@ there is no cheap further gain to be had by rebuilding the cache larger. What re
    about 200; the obstacle is a licence marked "Unknown" plus the collection confound of report §5.2,
    so it is a question for the course rather than an experiment. Nothing else below changes what can
    be concluded from the numbers.
-2. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. It no longer has a hypothesis
-   to adjudicate, since §5.4 settled that question, but it remains a graded criterion and the only
-   way to say anything about *where* the branch looks. It is read against the known constraint that
-   the axilla is often outside a standard CC or MLO field of view.
+2. **Segmentation or boxes for the axillary region**, which is what would turn §6.5's proxy into a
+   measurement. The upper-left quadrant was used because nothing in the data marks where the axilla
+   is; with even coarse annotations on the MLO views, "does the branch attend to the nodes" becomes
+   answerable rather than suggestive. This is annotation work, not modelling.
 3. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
    dimensions each, which is where §5.7's dimensionality-reduction question becomes live. The probe
    result makes this more attractive than it was: the image side's frozen features already support a
@@ -797,8 +838,10 @@ shown to beat the adopted pipeline. The text-branch search (§5.9) returned noth
 was a wasted run, since the first gives the project its best non-transductive number and the second
 gives it a measured selection bias, but together they are why item 1 is no longer a modelling task.
 
-Item 2 is graded regardless of what it finds, so it should happen anyway. Items 3 and 4 are larger
-pieces of work that would be better attempted on a bigger cohort, for the reason item 1 gives.
+Items 2, 3 and 4 are larger pieces of work that would be better attempted on a bigger cohort, for
+the reason item 1 gives. Grad-CAM was item 2 on the previous version of this list and is now done
+(§6.5): it closed the last graded criterion and returned a significant but head-dependent result,
+which is why its successor above is annotation rather than another attribution method.
 
 ## Reproducing any of this
 
@@ -812,6 +855,7 @@ pieces of work that would be better attempted on a bigger cohort, for the reason
 | Pooling comparison and the probe-as-branch fusion check | `python -m src.pooling_probe --fusion` |
 | In-fold calibration of the probe | `python -m src.probe_calibration` |
 | Text-branch search, nested and flat | `python -m src.text_tuning` |
+| Grad-CAM and the axillary-mass measurement | `python -m src.gradcam --render <dir>` |
 | Cache at a new size | `python -m src.images --size 1536` |
 
 Pass `--backbone resnet50` to `src.fusion` explicitly. Left bare it auto-selects on best mean PR-AUC,
