@@ -860,9 +860,50 @@ does. The prediction that paragraph made was correct, which is some evidence the
 The adopted pipeline is therefore **unchanged**: `mean` over the trained head, 0.768 PR-AUC. Quoting
 the probe's `stack_lr` at 0.772 instead would be trading a result significant at p < 0.001 for one at
 p = 0.022, on a branch swap that is itself only p = 0.090, and the two transductive rows are not
-quotable at all for the reasons given above. The concrete next experiment is to calibrate the probe's
-output *inside each training fold* so that `mean` can use the better branch, which is not transductive
-and costs nothing; see §7.
+quotable at all for the reasons given above. But the diagnosis points at a fix, which the next
+subsection carries out.
+
+#### Calibrating the branch, which is the right fix and not quite enough
+
+If the obstacle is that the two branches speak different scales, the thing to repair is the scale,
+not the combiner. Platt scaling does that: a logistic regression on the logit of the probe's
+probability, which is strictly monotone and so cannot alter the branch's own ranking.
+
+**Where it may be fitted is the whole question.** Not on the test fold, which is what makes
+`stack_lr_calibrated` transductive and unquotable. Not on the probe's own in-sample training
+predictions either, because those are better separated than out-of-sample ones, so a calibrator
+fitted on them learns a mapping that is too confident. So within each outer training split we run a
+second, **patient-grouped** cross-validation, take the probe's out-of-fold predictions from it, and
+fit the calibrator on those. The inner loop is grouped for the same reason as the outer one.
+
+| Image branch, 768 px, same 25 folds | `mean` | `stack_lr` | Branch alone, ROC-AUC |
+| --- | --- | --- | --- |
+| Trained head (**adopted**) | **0.768 ± 0.082** | 0.727 ± 0.107 | 0.645 |
+| Probe, uncalibrated | 0.763 ± 0.107 | 0.772 ± 0.121 | 0.6924 |
+| Probe, **Platt** | **0.789 ± 0.104** | 0.782 ± 0.112 | 0.6924 |
+| Probe, isotonic | 0.773 ± 0.116 | 0.773 ± 0.112 | 0.6818 |
+
+Two checks before the result. Platt leaves the branch's ROC-AUC **bit-identical** at 0.6924, which is
+what a pure scale fix must do and is the evidence that nothing but the scale changed. Isotonic
+regression does not: it is monotone *non-decreasing*, so on ~91 training breasts it ties long runs of
+scores together and costs the branch real discrimination, dropping its PR-AUC from 0.670 to 0.613.
+Platt is used; isotonic is a trap worth recording.
+
+**The fix works as predicted and still does not earn the headline.** Calibration lifts `mean` from
+0.763 to 0.789, and it closes the gap between `mean` and `stack_lr` that §5.6 opened, which is what
+the scale account predicts should happen. Against text alone the gain rises from +0.076 to
+**+0.097 PR-AUC on 20 of 25 folds (p = 0.001)**, the largest the project has measured from a
+non-transductive pipeline. But against the adopted pipeline it is **+0.021 at p = 0.35**, which this
+cohort cannot resolve.
+
+So the quoted headline stays **0.768**. Adopting 0.789 would mean promoting a configuration on a
+p = 0.35 margin, which is the exact move this report refused when ConvNeXt-Tiny led ResNet-50 by
+0.0013 at p = 0.979 (§5.5). The rule has to apply when it costs us something, or it is not a rule.
+What can be said is narrower and still worth saying: there is a better-motivated construction, built
+from the significantly better branch (p = 0.009) with the mechanically correct scale fix, that
+measures 0.021 higher and is **indistinguishable from the adopted one at this sample size**. On a
+larger cohort it is the one to test first. Reproduce with
+`python -m src.probe_calibration`.
 
 
 ### 5.7 Limitations
@@ -897,11 +938,13 @@ modelling:
   it is the representation and not the reduction (§5.5). We can say where the useful range ends for
   this backbone; we cannot say why ImageNet features stop helping above 768 px, and nothing here rules
   out a backbone trained at higher resolution behaving differently.
-- **The image branch is not the best estimator available on its own features.** A closed-form
-  regularised fit beats the trained head at every resolution tried, by 0.065 PR-AUC at the adopted
-  768 px (§5.6), and the fused headline nonetheless does not improve, because `mean` cannot rescale
-  the better branch. The pipeline we quote is the one that measures best end to end, not the one with
-  the best components.
+- **The image branch is not the best estimator available on its own features, and we cannot prove the
+  better one is better end to end.** A closed-form regularised fit beats the trained head at every
+  resolution tried, by 0.065 PR-AUC at the adopted 768 px (p = 0.009). Calibrating it in-fold then
+  lifts the fused result to 0.789 against the adopted 0.768 — but at p = 0.35, so the two pipelines
+  are indistinguishable here (§5.6). We quote the lower number because the margin is unresolvable,
+  not because we think it is the better pipeline. This is the clearest case in the project of the
+  cohort size, not the modelling, setting the limit on what can be concluded.
 - **Still binary, still no localisation.** As at stage 2, the model predicts whether, not where.
 
 ---
@@ -988,13 +1031,14 @@ looked too good and none for a result that looked implausibly bad.
 **Stage 4.** Resolution is spent as a lever and we know it: 384 px → 768 px gained more than any
 other change tried, 1536 px then *lost* 0.073 PR-AUC on 22 of 25 folds, and swapping average pooling
 for max or for both concatenated does not recover it (§5.5). Three things replace it, in priority
-order. First, **calibrate the image branch inside each training fold**, because the probe is already
-0.065 PR-AUC better than the adopted head and all of that gain is currently thrown away by a combiner
-that cannot rescale it (§5.6). It is the cheapest unclaimed gain in the project and it is not
-transductive. Second, **improve the text branch**, which is the stronger of the two and the one whose
-hyperparameters have never been searched; §5.6 shows the fused result tracks branch quality, so the
-dominant branch is where to look. Third, **explainability** (Grad-CAM or attention rollout) to turn
-the classifier into a localiser, which satisfies the explainability criterion and makes the red
+order. First, **improve the text branch**, which is the stronger of the two at 0.693 PR-AUC and the
+only component whose hyperparameters have never been searched at all; §5.6 shows the fused result
+tracks branch quality, so the dominant branch is where the remaining movement most likely is, and a
+grid inside the folds costs seconds of CPU. Second, **more breasts**, because §5.6 has now produced a
+0.021 PR-AUC difference that 114 breasts cannot resolve either way — the adipose collection would
+take the cohort to about 200 and the obstacle is a licence question, not an experiment (§5.2). Third,
+**explainability** (Grad-CAM or attention rollout) to turn the classifier into a localiser, which
+satisfies the explainability criterion and makes the red
 overlay in the application meaningful.
 
 **Stage 5.** Replace `mock_model.predict()` with the trained model behind the existing API contract.

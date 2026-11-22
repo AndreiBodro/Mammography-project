@@ -331,11 +331,31 @@ swapping it into fusion: `mean` 0.768 → 0.763 (p = 0.63), `stack_lr` 0.727 →
 cannot rescale a branch on a different probability scale, which is the §5.6 caveat measured. **Adopted
 pipeline unchanged.**
 
-**Next, in order:** (1) calibrate the probe inside each training fold (Platt or isotonic, train split
-only — not transductive) and re-test `mean`; this is the cheapest unclaimed gain and needs no GPU.
-(2) Search the text branch's hyperparameters, never once tuned, seconds per config on CPU, and it is
-the stronger branch. (3) Grad-CAM, still a graded criterion. `~/mirpr-runs/probe_highres.sh` is now
-redundant — the pooling test covered 384/768/1536 in one pass.
+**Calibration was then done, and it is the right fix that still cannot take the headline.**
+`python -m src.probe_calibration`. Platt scaling on the logit of the probe's probability, with the
+calibrator fitted on a **patient-grouped inner CV of the training split** — never the test fold
+(transductive) and never the probe's in-sample predictions (over-confident).
+
+| Image branch at 768px | `mean` | `stack_lr` | branch alone ROC |
+| --- | --- | --- | --- |
+| trained head (**adopted**) | **0.768 ± 0.082** | 0.727 ± 0.107 | 0.645 |
+| probe, uncalibrated | 0.763 ± 0.107 | 0.772 ± 0.121 | 0.6924 |
+| probe, **Platt** | **0.789 ± 0.104** | 0.782 ± 0.112 | 0.6924 |
+| probe, isotonic | 0.773 ± 0.116 | 0.773 ± 0.112 | 0.6818 |
+
+Gain over text rises +0.076 → **+0.097 PR-AUC (20/25, p = 0.001)**, the best non-transductive result
+measured. But vs the adopted pipeline it is **+0.021 at p = 0.35** — unresolvable at 114 breasts, so
+**the headline stays 0.768**, by the same rule that refused ConvNeXt's 0.0013 lead at p = 0.979.
+Two checks worth keeping: Platt leaves the branch ROC **bit-identical** (0.6924), proving it changed
+only the scale; **isotonic is a trap** — monotone non-decreasing on ~91 training breasts ties runs of
+scores and costs the branch 0.057 PR-AUC.
+
+**Next, in order:** (1) the text branch's hyperparameters, never once tuned (`min_df`, `max_df`,
+n-gram range, `C`), seconds per config on CPU, and it is the *stronger* branch — the only cheap route
+left to a better headline. (2) Grad-CAM, still a graded criterion. (3) **More breasts** — nothing else
+will settle the 0.021 question; adipose would take 114 → ~200 and the blocker is the "Unknown" licence
+plus the collection confound, not compute. `~/mirpr-runs/probe_highres.sh` is redundant: the pooling
+test covers 384/768/1536 in one pass.
 
 ### Step 3 — Late fusion (the actual research question)
 

@@ -265,9 +265,21 @@ in the representation, not the reduction. Don't re-test pooling; a backbone trai
 resolution, or per-tile classification, is the untried direction.
 
 **The probe beats the trained head at every resolution** (0.670 vs 0.605 PR-AUC at 768 px, p = 0.009)
-and fusion still does not improve: `mean` goes 0.768 → 0.763 (p = 0.63) because it cannot rescale a
-branch, while `stack_lr` goes 0.727 → 0.772. Adopted pipeline unchanged; calibrating the probe inside
-the training fold is the open lead.
+and fusion does not improve on its own: `mean` goes 0.768 → 0.763 (p = 0.63) because it cannot rescale
+a branch. **Platt-calibrating the probe in-fold fixes the scale** and lifts `mean` to 0.789, raising
+the gain over text alone from +0.076 to +0.097 PR-AUC (20/25 folds, p = 0.001) — but it is only +0.021
+over the adopted pipeline at **p = 0.35**, so it does not displace it. The calibrator is fitted on a
+patient-grouped inner CV of the training split, never on the test fold. Platt leaves the branch's
+ROC-AUC bit-identical (0.6924), which is the check; isotonic ties runs of scores at this sample size
+and costs the branch 0.057 PR-AUC, so don't use it.
+
+| Image branch at 768 px | `mean` | `stack_lr` |
+| ---------------------- | ------ | ---------- |
+| trained head (**adopted**) | **0.768 ± 0.082** | 0.727 ± 0.107 |
+| probe, uncalibrated | 0.763 ± 0.107 | 0.772 ± 0.121 |
+| probe, **Platt** | **0.789 ± 0.104** | 0.782 ± 0.112 |
+
+Reproduce: `python -m src.pooling_probe --fusion` and `python -m src.probe_calibration`.
 
 Build a cache before raising the input (`python -m src.images --size N`); the dataset now raises
 rather than silently upsample from a smaller cache.

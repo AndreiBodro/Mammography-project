@@ -41,14 +41,26 @@ stated.
 | 8 | Late fusion by a stacked logistic regression | ensembling | +0.034, better on 17/25 folds | 0.007 |
 | 9 | Input resolution 768 -> 1536 px (rejected) | preprocessing | **-0.073**, worse on 22/25 folds | 0.0001 |
 | 10 | Batch size 8 -> 4 at 768 px (control for #9) | hyperparameter | +0.001 | 0.72 |
+| 11 | Max pooling instead of average, at 1536 px (rejected) | architecture | -0.059 | 0.0002 |
+| 12 | Frozen-feature probe instead of the trained head | architecture | +0.065 **as a branch**, +0.004 fused | 0.009 / 0.98 |
+| 13 | Platt calibration of the probe, fitted in-fold | ensembling | +0.097 over text, +0.021 over the adopted pipeline | 0.001 / **0.35** |
 
-Changes 1, 2, 5 and 7 are adopted. 3, 6, 9 and 10 are rejected on the evidence above. 4 is reported
-as a negative result, and the backbone is chosen on a different criterion (§5.3). 8 is kept in the
-table but not quoted as the headline (§5.8). Change 9 is the one that matters most for what comes
-next: resolution had been the project's most reliable lever through two stages, and 1536 px shows it
-has a ceiling, reached between 768 and 1536 px. Two follow-up experiments in §5.4 then rejected the
-explanation we first offered for that ceiling, and found a better image branch whose advantage the
-adopted combiner cannot use.
+Changes 1, 2, 5 and 7 are adopted. 3, 6, 9, 10 and 11 are rejected on the evidence above. 4 is
+reported as a negative result, and the backbone is chosen on a different criterion (§5.3). 8 is kept
+in the table but not quoted as the headline (§5.8).
+
+Changes 9 to 13 are the arc of this stage and they are worth reading as one. Resolution had been the
+project's most reliable lever through two stages; 1536 px shows it has a ceiling between 768 and
+1536 px (9), the batch size is not responsible (10), and the pooling explanation we first offered for
+that ceiling is wrong (11). The same experiments found a significantly better image branch (12) whose
+advantage the adopted combiner cannot use, and calibrating it in-fold (13) recovers that advantage
+against text alone, raising the project's central result from +0.076 to +0.097 PR-AUC, while still
+not measurably beating the adopted pipeline end to end. Four of the five are negative results, and
+they are the most informative part of the stage.
+
+Changes 12 and 13 are **not adopted**, and §5.4 gives the reasoning: the calibrated pipeline measures
+0.021 higher at p = 0.35, and promoting it would mean selecting on a margin this cohort cannot
+resolve.
 
 The single most important methodological point: **nothing here is decided by comparing means.** The
 fold-to-fold standard deviation is around 0.11 PR-AUC, so differences of 0.02 are invisible to a
@@ -333,10 +345,45 @@ weights, so its probabilities are on a flatter scale than a softmax head's, `mea
 with which to rescale them and `stack_lr` does. The caveat predicted this, which is some evidence it
 is the right account.
 
-The adopted pipeline is therefore unchanged, and the gain is left on the table on purpose. Taking the
-probe's `stack_lr` at 0.772 would trade a result significant at p < 0.001 for one at p = 0.022, on a
-branch swap only significant at p = 0.090. Calibrating the probe's output inside each training fold,
-so that `mean` can use it, is the obvious fix and is item 1 in §10.
+Taking the probe's `stack_lr` at 0.772 would trade a result significant at p < 0.001 for one at
+p = 0.022, on a branch swap only significant at p = 0.090. But the diagnosis names a fix, so the fix
+was tried.
+
+#### Calibrating the branch: the right repair, and still not enough
+
+If the obstacle is two branches on different scales, repair the scale rather than the combiner. Platt
+scaling is a logistic regression on the logit of the probe's probability, strictly monotone and so
+unable to alter the branch's ranking. **Where it is fitted is the whole question.** Not on the test
+fold, which is what makes `stack_lr_calibrated` transductive. Not on the probe's in-sample training
+predictions either, since those are better separated than out-of-sample ones and would teach the
+calibrator to be over-confident. So within each outer training split a second, patient-grouped
+cross-validation supplies the probe's out-of-fold predictions there, and the calibrator is fitted on
+those alone.
+
+| Image branch at 768 px, same 25 folds | `mean` | `stack_lr` | Branch alone, ROC-AUC |
+| --- | --- | --- | --- |
+| Trained head (**adopted**) | **0.768 +/- 0.082** | 0.727 +/- 0.107 | 0.645 |
+| Probe, uncalibrated | 0.763 +/- 0.107 | 0.772 +/- 0.121 | 0.6924 |
+| Probe, **Platt** | **0.789 +/- 0.104** | 0.782 +/- 0.112 | 0.6924 |
+| Probe, isotonic | 0.773 +/- 0.116 | 0.773 +/- 0.112 | 0.6818 |
+
+Platt leaves the branch's ROC-AUC bit-identical at 0.6924, which is what a pure scale fix must do and
+is the evidence nothing but the scale moved. Isotonic regression does not: monotone *non-decreasing*
+on ~91 training breasts ties long runs of scores together and costs the branch real discrimination,
+0.670 to 0.613 PR-AUC. Platt is used; isotonic is a trap worth recording.
+
+**It works as predicted and still does not take the headline.** `mean` goes 0.763 to 0.789, and the
+gap between `mean` and `stack_lr` closes, which is what the scale account says should happen. Against
+text alone the gain rises from +0.076 to **+0.097 PR-AUC on 20 of 25 folds (p = 0.001)**, the largest
+this project has measured without a transductive step. Against the adopted pipeline it is **+0.021 at
+p = 0.35**, which 114 breasts cannot resolve.
+
+So the quoted headline stays 0.768. Promoting 0.789 would mean selecting on a p = 0.35 margin, the
+exact move this project refused when ConvNeXt-Tiny led by 0.0013 at p = 0.979 (§5.3); a rule that
+only applies when it is free is not a rule. The defensible statement is narrower: a
+better-motivated pipeline, built from the significantly better branch with the mechanically correct
+scale fix, measures 0.021 higher and is indistinguishable from the adopted one at this sample size.
+It is the first thing to test on a larger cohort.
 
 A useful consequence is that the fusion result needs no re-running. Each earlier resolution step
 moved the fused headline, but the adopted image branch did not change this time, so §5.8 stands as
@@ -480,6 +527,7 @@ same end without inventing examples.
 | ResNet-50 probe, 1536 px (rejected) | 0.575 +/- 0.117 | 0.534 +/- 0.126 | 0.617 | 0.125 | not on PR-AUC |
 | Frozen features + sklearn, 768 px | 0.692 +/- 0.119 | 0.670 +/- 0.125 | | | yes |
 | Average of text and the frozen probe | 0.795 +/- 0.094 | 0.763 +/- 0.107 | | | yes |
+| Average of text and the **calibrated** probe | 0.825 +/- 0.089 | 0.789 +/- 0.104 | | | yes |
 | **Average of text and 768 px image** | **0.829 +/- 0.068** | **0.768 +/- 0.082** | | | yes |
 
 ### 6.2 Size and speed
@@ -662,10 +710,11 @@ comparison is not meaningful, as the task and the dataset both changed; report �
   max and concatenated reduction alike (§5.4). What remains unexplained is why ImageNet features stop
   helping above 768 px, so "768 px is best" is a measurement about this backbone rather than a claim
   about the task. A backbone trained at higher resolution is not ruled out.
-- **The adopted pipeline does not use the best image branch available.** The frozen-feature probe is
-  0.065 PR-AUC better than the trained head (p = 0.009) and the fused headline does not improve,
-  because `mean` cannot rescale it (§5.4). We quote what measures best end to end, which is the right
-  rule, but it means a known gain is currently unclaimed.
+- **Two defensible pipelines differ by 0.021 PR-AUC and the cohort cannot separate them.** The
+  calibrated probe reaches 0.789 against the adopted 0.768 at p = 0.35 (§5.4). We quote the lower
+  number because the margin is unresolvable, not because we believe it is the better pipeline. This is
+  the clearest place where cohort size rather than modelling sets the limit on what can be concluded,
+  and it will not be settled by anything other than more breasts.
 - **One collection, one population, no external validation.** The adipose collection is excluded for
   the confound and licence reasons in report §5.2.
 - **Still binary, still no localisation.** The model predicts whether, not where.
@@ -676,37 +725,38 @@ The 1536 px result changes the priority order. Resolution had been the most reli
 project across two stages, and it is now spent: the useful range ends between 768 and 1536 px, and
 there is no cheap further gain to be had by rebuilding the cache larger. What replaces it:
 
-1. **Calibrate the image branch inside each training fold.** The probe is already 0.065 PR-AUC better
-   than the adopted head and `mean` throws all of it away because it cannot rescale a branch (§5.4).
-   Platt scaling or isotonic regression fitted on the training split only, never on the test fold, is
-   not transductive and costs nothing to run. It is the cheapest unclaimed gain in the project, and
-   if it works the headline moves without any new training.
-2. **Improve the text branch, which has never been touched.** It is the stronger of the two at 0.693
+1. **Improve the text branch, which has never been touched.** It is the stronger of the two at 0.693
    PR-AUC against the image branch's 0.605, and its hyperparameters were chosen once and never
    searched: `min_df`, `max_df`, the n-gram range and `C` are all at their initial values. A grid
    inside the folds costs seconds of CPU rather than GPU hours. §5.8 shows the fused result tracks
    branch quality, so the dominant branch is where the remaining headline movement most likely is.
    Multilingual sentence embeddings are the larger version of the same idea and would also reduce the
    883-feature vocabulary's dependence on one reader's phrasing (§6.3).
-3. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. It no longer has a hypothesis
+2. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. It no longer has a hypothesis
    to adjudicate, since §5.4 settled that question, but it remains a graded criterion and the only
    way to say anything about *where* the branch looks. It is read against the known constraint that
    the axilla is often outside a standard CC or MLO field of view.
-4. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
+3. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
    dimensions each, which is where §5.7's dimensionality-reduction question becomes live. The probe
    result makes this more attractive than it was: the image side's frozen features already support a
    better classifier than the trained head, so working with the features directly rather than with
    the head's probabilities is a reasonable direction.
-5. **A backbone trained at higher resolution, or per-tile classification.** §5.4 rules out pooling as
+4. **A backbone trained at higher resolution, or per-tile classification.** §5.4 rules out pooling as
    the explanation for the 1536 px collapse but not resolution itself, since ImageNet backbones are
    trained at 224 px and may simply have nothing useful to say about a 48 x 48 feature grid. This is
    the expensive option and it is listed last for that reason.
 
 Cross-attention between the two modalities is explicitly **not** planned at this cohort size.
 
-Items 1 and 2 are the ones that could still move the headline, and both are cheap. Item 3 is graded
-regardless of what it finds. Items 4 and 5 are larger pieces of work whose value depends on how 1
-and 2 turn out.
+Calibration was item 1 on this list and is now done (§5.4): it produced the largest gain over text
+the project has measured and could not be shown to beat the adopted pipeline. That result reshapes
+what is left. Item 1 above is now the only cheap route to a better headline. Item 2 is graded
+regardless of what it finds. Items 3 and 4 are larger pieces of work.
+
+Worth stating separately, because it is no longer a modelling task: **more breasts** is the only thing
+that would settle the 0.021 PR-AUC question §5.4 leaves open, and the adipose collection would take
+the cohort from 114 to about 200. The obstacle is a licence marked "Unknown" and a collection
+confound, not an experiment (report §5.2).
 
 ## Reproducing any of this
 
@@ -718,6 +768,7 @@ and 2 turn out.
 | Fusion | `python -m src.fusion --backbone resnet50 --image-metrics <path>` |
 | Frozen-feature control | `python -m src.feature_probe` |
 | Pooling comparison and the probe-as-branch fusion check | `python -m src.pooling_probe --fusion` |
+| In-fold calibration of the probe | `python -m src.probe_calibration` |
 | Cache at a new size | `python -m src.images --size 1536` |
 
 Pass `--backbone resnet50` to `src.fusion` explicitly. Left bare it auto-selects on best mean PR-AUC,
