@@ -44,6 +44,8 @@ stated.
 | 11 | Max pooling instead of average, at 1536 px (rejected) | architecture | -0.059 | 0.0002 |
 | 12 | Frozen-feature probe instead of the trained head | architecture | +0.065 **as a branch**, +0.004 fused | 0.009 / 0.98 |
 | 13 | Platt calibration of the probe, fitted in-fold | ensembling | +0.097 over text, +0.021 over the adopted pipeline | 0.001 / **0.35** |
+| 14 | Hyperparameter search of the text branch, nested CV (rejected) | hyperparameter | **-0.008** against settings never searched | 0.26 |
+| 15 | The same search scored on the reported folds | *measurement of bias* | +0.015, of which **+0.023 is selection optimism** | |
 
 Changes 1, 2, 5 and 7 are adopted. 3, 6, 9, 10 and 11 are rejected on the evidence above. 4 is
 reported as a negative result, and the backbone is chosen on a different criterion (§5.3). 8 is kept
@@ -60,7 +62,9 @@ they are the most informative part of the stage.
 
 Changes 12 and 13 are **not adopted**, and §5.4 gives the reasoning: the calibrated pipeline measures
 0.021 higher at p = 0.35, and promoting it would mean selecting on a margin this cohort cannot
-resolve.
+resolve. Change 14 is not adopted either, for the stronger reason that it is not an improvement at
+all. Change 15 is not a change but a measurement, and it is arguably the most useful thing in this
+table: it puts a number on the bias §9 could previously only argue about.
 
 The single most important methodological point: **nothing here is decided by comparing means.** The
 fold-to-fold standard deviation is around 0.11 PR-AUC, so differences of 0.02 are invisible to a
@@ -501,7 +505,41 @@ silently wrong: each branch's per-fold scores reproduce its own reported folds e
 branch with itself returns that branch unchanged, and fusing a branch with pure noise produces no
 gain.
 
-### 5.9 Class imbalance
+### 5.9 Tuning the text branch, and what the attempt measured
+
+The text branch is the stronger of the two at 0.693 PR-AUC and the only component whose
+hyperparameters were never searched: `sublinear_tf`, `min_df`, `max_df`, the n-gram range, the
+stop-word list and `C` were set once and left. §5.8 shows the fused result tracks branch quality, so
+the dominant branch was the obvious place to look for a better headline.
+
+Searching it on the folds this document reports would be the problem §9 admits, scaled up from four
+global choices to the best of 288. So it was searched twice. **Nested**: a patient-grouped inner
+cross-validation picks the configuration inside each outer training split, the winner is refit on the
+whole split and applied to the untouched test fold. **Flat**: every configuration scored directly on
+the 25 outer folds, best kept.
+
+| Text branch, 25 folds | PR-AUC |
+| --- | --- |
+| Baseline, never searched (**adopted**) | **0.6925** |
+| Nested, honest | 0.6846 |
+| Flat best of 288, optimistic | 0.7075 |
+
+**Tuning does not improve it.** Nested is 0.008 below the baseline, better on 8 of 25 folds, p = 0.26.
+Fused, it makes the central result worse: `mean` falls 0.768 to 0.744 and the gain over text alone
+from +0.076 (23/25 folds) to +0.059 (19/25). The adopted settings stay.
+
+Both reasons are about cohort size, not the grid. The inner selection chose **18 distinct
+configurations across 25 folds**, the most frequent only 4 times, so with ~91 training breasts it is
+ranking differences smaller than its own noise and picking close to arbitrarily. And the ceiling is
+low regardless: the optimistic best of 288 is only +0.015 above settings nobody tuned. Those settings
+were not arbitrary either. A reconstruction omitting `sublinear_tf`, the Romanian stop-word list and
+Unicode accent stripping scored 0.658, so those three are worth 0.035 between them.
+
+**The by-product is the better result.** Flat best minus nested is **+0.023 PR-AUC**: what one round
+of selection on these folds buys for nothing. It is an upper bound for a large grid rather than a
+per-choice figure, and §9 uses it as one.
+
+### 5.10 Class imbalance
 
 Prevalence is 37.7%, which is mild. It is handled by **class weighting** rather than resampling:
 inverse-frequency weights in the image branch's cross-entropy, and `class_weight="balanced"` in both
@@ -692,19 +730,24 @@ comparison is not meaningful, as the task and the dataset both changed; report �
 
 ## 9. What is weak about this work
 
-- **Choices were made on the folds that are reported.** Epochs, resolution, and the backbone were all
-  selected by looking at the same 25 evaluations the headline figures come from, so those figures
-  carry some selection optimism. There is no held-out test set that was touched once. Four global
-  choices on 25 folds is a mild version of the problem, and each was decided on a criterion stated
-  before the comparison, but an honest reading treats the fused 0.768 as the top of a plausible range
-  rather than as its centre.
+- **Choices were made on the folds that are reported, and the bias is now measured rather than
+  asserted.** Epochs, resolution and the backbone were all selected by looking at the same 25
+  evaluations the headline comes from, and there is no held-out set that was touched once. §5.9 puts
+  a number on what that costs: selecting the best of 288 text configurations on these folds inflates
+  the estimate by **+0.023 PR-AUC** over the nested estimate. Our four choices among two or three
+  options each should carry less bias than that bound, and each was decided on a criterion stated
+  before the comparison, but +0.023 is the same order as several differences discussed here,
+  including the 0.021 of §5.4. The fused 0.768 is the top of a plausible range, not its centre.
+  An earlier draft of this bullet called the problem "a mild version" on the strength of the number
+  of choices alone; that was an argument where a measurement was available.
 - **114 breasts, 43 positive.** One breast is worth about 0.9 percentage points. Every interval here
   is wide, and the repeated protocol plus the calibrated null are what make modest differences
   interpretable at all.
 - **No image-branch explainability yet**, so criterion three is only half met (§6.3).
 - **No ablation of dropout, weight decay, optimiser, or individual augmentations.** The reasoning is
   in §5.5 and §5.6 and it is a resource allocation, but it does mean several hyperparameters are
-  defended by argument rather than by measurement.
+  defended by argument rather than by measurement. §5.9 is some evidence the allocation was right: a
+  288-point search of the one component we did tune exhaustively returned nothing.
 - **The resolution result is bounded on both sides, and its mechanism is only narrowed.** 768 px beats
   384 px, 1536 px is significantly worse, and the loss is not the pooling, since it survives average,
   max and concatenated reduction alike (§5.4). What remains unexplained is why ImageNet features stop
@@ -725,13 +768,13 @@ The 1536 px result changes the priority order. Resolution had been the most reli
 project across two stages, and it is now spent: the useful range ends between 768 and 1536 px, and
 there is no cheap further gain to be had by rebuilding the cache larger. What replaces it:
 
-1. **Improve the text branch, which has never been touched.** It is the stronger of the two at 0.693
-   PR-AUC against the image branch's 0.605, and its hyperparameters were chosen once and never
-   searched: `min_df`, `max_df`, the n-gram range and `C` are all at their initial values. A grid
-   inside the folds costs seconds of CPU rather than GPU hours. §5.8 shows the fused result tracks
-   branch quality, so the dominant branch is where the remaining headline movement most likely is.
-   Multilingual sentence embeddings are the larger version of the same idea and would also reduce the
-   883-feature vocabulary's dependence on one reader's phrasing (§6.3).
+1. **More breasts.** This has stopped being a preference and become the binding constraint. §5.4
+   produced a 0.021 PR-AUC difference the cohort cannot resolve, §5.9 produced a 0.023 PR-AUC
+   selection bias of the same magnitude, and §5.9's tuning failed specifically because ~91 training
+   breasts cannot support model selection. The adipose collection would take the cohort from 114 to
+   about 200; the obstacle is a licence marked "Unknown" plus the collection confound of report §5.2,
+   so it is a question for the course rather than an experiment. Nothing else below changes what can
+   be concluded from the numbers.
 2. **Grad-CAM on the adopted 768 px branch**, to close the gap in §6.3. It no longer has a hypothesis
    to adjudicate, since §5.4 settled that question, but it remains a graded criterion and the only
    way to say anything about *where* the branch looks. It is read against the known constraint that
@@ -748,15 +791,14 @@ there is no cheap further gain to be had by rebuilding the cache larger. What re
 
 Cross-attention between the two modalities is explicitly **not** planned at this cohort size.
 
-Calibration was item 1 on this list and is now done (§5.4): it produced the largest gain over text
-the project has measured and could not be shown to beat the adopted pipeline. That result reshapes
-what is left. Item 1 above is now the only cheap route to a better headline. Item 2 is graded
-regardless of what it finds. Items 3 and 4 are larger pieces of work.
+Both of the cheap modelling ideas on the previous version of this list have now been tried.
+Calibration (§5.4) produced the largest gain over text the project has measured and could not be
+shown to beat the adopted pipeline. The text-branch search (§5.9) returned nothing at all. Neither
+was a wasted run, since the first gives the project its best non-transductive number and the second
+gives it a measured selection bias, but together they are why item 1 is no longer a modelling task.
 
-Worth stating separately, because it is no longer a modelling task: **more breasts** is the only thing
-that would settle the 0.021 PR-AUC question §5.4 leaves open, and the adipose collection would take
-the cohort from 114 to about 200. The obstacle is a licence marked "Unknown" and a collection
-confound, not an experiment (report §5.2).
+Item 2 is graded regardless of what it finds, so it should happen anyway. Items 3 and 4 are larger
+pieces of work that would be better attempted on a bigger cohort, for the reason item 1 gives.
 
 ## Reproducing any of this
 
@@ -769,6 +811,7 @@ confound, not an experiment (report §5.2).
 | Frozen-feature control | `python -m src.feature_probe` |
 | Pooling comparison and the probe-as-branch fusion check | `python -m src.pooling_probe --fusion` |
 | In-fold calibration of the probe | `python -m src.probe_calibration` |
+| Text-branch search, nested and flat | `python -m src.text_tuning` |
 | Cache at a new size | `python -m src.images --size 1536` |
 
 Pass `--backbone resnet50` to `src.fusion` explicitly. Left bare it auto-selects on best mean PR-AUC,

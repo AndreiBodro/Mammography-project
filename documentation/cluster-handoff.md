@@ -350,12 +350,34 @@ Two checks worth keeping: Platt leaves the branch ROC **bit-identical** (0.6924)
 only the scale; **isotonic is a trap** — monotone non-decreasing on ~91 training breasts ties runs of
 scores and costs the branch 0.057 PR-AUC.
 
-**Next, in order:** (1) the text branch's hyperparameters, never once tuned (`min_df`, `max_df`,
-n-gram range, `C`), seconds per config on CPU, and it is the *stronger* branch — the only cheap route
-left to a better headline. (2) Grad-CAM, still a graded criterion. (3) **More breasts** — nothing else
-will settle the 0.021 question; adipose would take 114 → ~200 and the blocker is the "Unknown" licence
-plus the collection confound, not compute. `~/mirpr-runs/probe_highres.sh` is redundant: the pooling
-test covers 384/768/1536 in one pass.
+**The text branch was then tuned, and tuning it does not help.** `python -m src.text_tuning`
+(~17 min CPU; `--flat-only` ~3 min). 288 configurations over `sublinear_tf`, `min_df`, `max_df`,
+n-gram range, stop words and `C`, searched two ways:
+
+| Text branch, 25 folds | PR-AUC |
+| --- | --- |
+| baseline, never searched (**adopted**) | **0.6925** |
+| nested CV (honest) | 0.6846 |
+| flat best of 288 (optimistic) | 0.7075 |
+
+Nested is **−0.008 vs baseline, 8/25 folds, p = 0.26** — no improvement, slightly worse. Fused it is
+worse still: `mean` 0.768 → 0.744, gain over text +0.076 → +0.059. **Keep the adopted settings.** Why
+it failed: the inner CV chose **18 distinct configs across 25 folds** (most frequent 4x), so at ~91
+training breasts it cannot rank differences smaller than its own noise. Even the optimistic best is
+only +0.015 over untuned settings. Note the untuned settings are *not* arbitrary — dropping
+`sublinear_tf`, the Romanian stop words and `strip_accents` costs 0.035 PR-AUC.
+
+**Keep this number: selection optimism on this cohort is +0.023 PR-AUC** (flat best minus nested),
+an upper bound for a large grid. It is the same magnitude as the 0.021 we declined to claim in §5.6,
+which is the strongest available argument for having left the headline at 0.768.
+
+**Next, in order:** (1) **More breasts** — now the binding constraint, not a preference. Three
+separate results point at it: a 0.021 difference the cohort cannot resolve, a 0.023 selection bias of
+the same size, and a tuning failure caused directly by having ~91 training breasts. Adipose takes
+114 → ~200; the blocker is the "Unknown" licence plus the collection confound, not compute. (2)
+Grad-CAM, still a graded criterion and still unimplemented. (3) Feature-level fusion and a
+higher-resolution backbone, both better attempted on a larger cohort.
+`~/mirpr-runs/probe_highres.sh` is redundant: the pooling test covers 384/768/1536 in one pass.
 
 ### Step 3 — Late fusion (the actual research question)
 

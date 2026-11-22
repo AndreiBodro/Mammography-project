@@ -281,6 +281,24 @@ and costs the branch 0.057 PR-AUC, so don't use it.
 
 Reproduce: `python -m src.pooling_probe --fusion` and `python -m src.probe_calibration`.
 
+**Tuning the text branch does not help, and measuring that gave us a selection bias.** Six settings
+(`sublinear_tf`, `min_df`, `max_df`, n-gram range, stop words, `C`) were never searched. Searched two
+ways over 288 configurations:
+
+| Text branch, 25 folds | PR-AUC |
+| --------------------- | ------ |
+| baseline, never searched (**adopted**) | **0.6925** |
+| nested CV, honest | 0.6846 |
+| flat best of 288, optimistic | 0.7075 |
+
+Nested is 0.008 *below* baseline (8/25 folds, p = 0.26), and fusing it in drops `mean` from 0.768 to
+0.744. The inner selection chose **18 distinct configurations across 25 folds**, so at ~91 training
+breasts it ranks differences smaller than its own noise. Keep the adopted settings.
+
+The gap between flat and nested, **+0.023 PR-AUC**, is what one round of tuning on the reported folds
+buys for free — the same size as differences this project declines to claim elsewhere. Reproduce:
+`python -m src.text_tuning` (~17 min CPU, or `--flat-only` for ~3 min).
+
 Build a cache before raising the input (`python -m src.images --size N`); the dataset now raises
 rather than silently upsample from a smaller cache.
 

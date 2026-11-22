@@ -570,6 +570,48 @@ Scrubbing costs **0.042 PR-AUC** while leaving ROC-AUC essentially unchanged —
 were contributing precision on the positives specifically, which is what a direct statement of the
 label looks like. We quote the scrubbed row.
 
+#### Tuning this branch does not improve it, and measuring that was worth more than tuning
+
+Six settings were chosen once and never searched: `sublinear_tf`, `min_df`, `max_df`, the n-gram
+range, the stop-word list and `C`. Since this is the *stronger* branch, it was the obvious place to
+look for a better headline. Searching it on the 25 folds we report would be the selection problem
+§5.7 admits, so the search was run two ways, and the distance between them turned out to be the
+useful result.
+
+**Nested** is the honest estimate: inside each outer training split a patient-grouped inner
+cross-validation picks from 288 configurations, the winner is refit on the whole training split, and
+it is applied to the untouched test fold. **Flat** scores every configuration directly on the 25
+outer folds and keeps the best, which is what tuning on the reported folds produces.
+
+| Text branch, 25 folds | PR-AUC |
+| --- | --- |
+| Baseline, hand-chosen and never searched (**adopted**) | **0.6925** |
+| Nested, honest | 0.6846 |
+| Flat best of 288, optimistic | 0.7075 |
+
+**Tuning does not help.** The nested estimate is 0.008 *below* the baseline, better on 8 of 25 folds,
+p = 0.26 — indistinguishable from the settings it was meant to improve, and if anything slightly
+worse. Fusing it in makes the project's central result weaker rather than stronger: `mean` falls from
+0.768 to 0.744 and the gain over text alone from +0.076 (23/25 folds) to +0.059 (19/25). The adopted
+settings stay.
+
+Two things explain the failure, and both are about cohort size rather than the grid. **The inner
+selection cannot identify a winner:** across 25 folds it chose **18 distinct configurations**, the
+most frequent only 4 times. With ~91 training breasts, the inner estimate is noisier than the
+differences it is being asked to rank, so it is choosing close to arbitrarily. And **the ceiling is
+low anyway:** even the optimistic best of 288 is only +0.015 above settings that were never searched,
+so the original choices were already near the best the grid contains. (They were also not arbitrary.
+A reconstruction of this pipeline that omitted `sublinear_tf`, the Romanian stop-word list and Unicode
+accent stripping scored 0.658, so those three are worth 0.035 PR-AUC between them.)
+
+**The by-product is the more valuable number.** Flat best minus nested is **+0.023 PR-AUC**, which is
+what one round of selection on these folds buys you for free. It is an upper bound for a large grid
+rather than a per-choice figure, but it is the first direct measurement of a bias §5.7 could
+previously only argue about — and it is the same size as the 0.021 difference §5.6 declined to claim
+between the adopted pipeline and the calibrated one. A difference that small is the size of the
+artefact a single tuning pass introduces, which is the strongest argument available for having left
+the headline alone. Reproduce with `python -m src.text_tuning`.
+
 ### 5.5 The image branch, and a bug that looked like a result
 
 All three backbones are used as **linear probes**: ImageNet weights frozen, a fresh linear head on
@@ -922,6 +964,13 @@ modelling:
   quoted here is wide. The 5 × 5 repeated protocol and the calibrated null are what make modest
   differences interpretable at all, and they are the reason this report quotes paired tests rather
   than means wherever two configurations are compared.
+- **Selection optimism is now measured, not argued.** Every global choice in §5.5 and §5.6 was made
+  by looking at the same 25 evaluations the headline comes from, and there is no held-out set that was
+  touched once. §5.4 puts a number on what that is worth: selecting the best of 288 text
+  configurations on these folds inflates the estimate by **+0.023 PR-AUC** over the nested estimate.
+  Our pipeline made four such choices among two or three options each, so the bias here should be
+  smaller than that bound — but it is of the same order as several differences this report discusses,
+  and the fused 0.768 is better read as the top of a plausible range than as its centre.
 - **The text branch's ceiling is a human, not a model.** The report was written by the radiologist
   who also determined the label, from the same examination. Even with nodal sentences scrubbed, the
   text records that reader's impression of the tumour, so the 0.801 is best read as *how much of an
@@ -1031,14 +1080,14 @@ looked too good and none for a result that looked implausibly bad.
 **Stage 4.** Resolution is spent as a lever and we know it: 384 px → 768 px gained more than any
 other change tried, 1536 px then *lost* 0.073 PR-AUC on 22 of 25 folds, and swapping average pooling
 for max or for both concatenated does not recover it (§5.5). Three things replace it, in priority
-order. First, **improve the text branch**, which is the stronger of the two at 0.693 PR-AUC and the
-only component whose hyperparameters have never been searched at all; §5.6 shows the fused result
-tracks branch quality, so the dominant branch is where the remaining movement most likely is, and a
-grid inside the folds costs seconds of CPU. Second, **more breasts**, because §5.6 has now produced a
-0.021 PR-AUC difference that 114 breasts cannot resolve either way — the adipose collection would
-take the cohort to about 200 and the obstacle is a licence question, not an experiment (§5.2). Third,
-**explainability** (Grad-CAM or attention rollout) to turn the classifier into a localiser, which
-satisfies the explainability criterion and makes the red
+order, and the order changed because the cheap modelling ideas are now spent. First, **more
+breasts.** This is no longer a preference but the binding constraint: §5.6 produced a 0.021 PR-AUC
+difference the cohort cannot resolve, §5.4 produced a 0.023 PR-AUC selection bias of the same
+magnitude, and §5.4's tuning failed because 91 training breasts cannot support model selection at
+all. The adipose collection would take the cohort from 114 to about 200, and the obstacle is a licence
+marked "Unknown" plus a collection confound, not an experiment (§5.2). Nothing else on this list will
+change what can be concluded. Second, **explainability** (Grad-CAM or attention rollout) to turn the
+classifier into a localiser, which satisfies the explainability criterion and makes the red
 overlay in the application meaningful.
 
 **Stage 5.** Replace `mock_model.predict()` with the trained model behind the existing API contract.
