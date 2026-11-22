@@ -4,12 +4,22 @@
 #     pip install -r requirements.txt
 #
 # torch is NOT pinned to a build here on purpose. The version below is the CPU build used for
-# development; on a GPU node install the CUDA build that matches the node's driver FIRST, then run
-# this file -- pip will leave the existing torch in place. For example:
+# development; on a GPU node install the CUDA build FIRST, then run this file -- pip will leave the
+# existing torch in place.
 #
-#     pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu124
+#     pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
 #
-# Check the driver with `nvidia-smi` and pick the matching cu<version> wheel index.
+# Pick the wheel index by the GPU's *generation*, not by the CUDA version `nvidia-smi` prints --
+# that is the driver's version and it is not the binding constraint. The UBB cluster box is a
+# GTX 1080, compute capability sm_61 (Pascal), while `nvidia-smi` there reports CUDA 13.0: installing
+# the matching cu132 build gives a torch with no Pascal kernels at all, which fails at the first
+# convolution with "CUDA error: no kernel image is available for execution on the device". The
+# cu126 index above is the newest one that still ships Pascal, which is why the pin is 2.14.1.
+# Verify with a real kernel launch, not `torch.cuda.get_arch_list()` -- the list shows sm_60 and no
+# sm_61, which is fine, because cubins are forward-compatible within an architecture:
+#
+#     python -c "import torch; x=torch.randn(1,3,64,64,device='cuda'); \
+#       print(torch.nn.Conv2d(3,8,3).cuda()(x).shape)"
 
 torch==2.14.1
 torchvision==0.29.1
@@ -18,6 +28,10 @@ numpy==2.5.4
 pandas==3.1.0
 pillow==13.0.0
 scikit-learn==1.9.1
+
+# scipy arrives as a scikit-learn dependency anyway, but src/fusion.py imports it directly
+# (rankdata, wilcoxon), so it is declared rather than relied on transitively.
+scipy==1.17.1
 
 # Pretrained backbones for the image models and the stage-2 ViT.
 transformers==5.20.2

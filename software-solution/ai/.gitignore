@@ -7,5 +7,12 @@ __pycache__/
 # from the seeded pipeline.
 artifacts/*.pt
 
+# Downloaded ImageNet backbones (~290 MB for all three) -- pure cache, re-fetched on demand.
+# This directory appears for a reason worth knowing: if XDG_CACHE_HOME is set but EMPTY, torch
+# computes its cache dir as the relative path "torch", so weights land in the current working
+# directory instead of ~/.cache. That is how 290 MB once ended up inside this repo. Always
+# `export TORCH_HOME=$HOME/.cache/torch` (or a scratch path) rather than relying on the default.
+torch/
+
 # A Kaggle access token, if kept locally rather than in the environment. Never commit this.
 .kaggle_token

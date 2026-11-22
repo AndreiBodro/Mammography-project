@@ -6,13 +6,26 @@ this module fetches **per file**, driven by the cohort list.
 
 Two access tiers, established by testing the API rather than assumed:
 
-*Root-level files need no credentials.* RDBMC's ``metadata.csv``, ``image_counts.csv``,
-``image_types.csv`` and ``README.md`` are served straight from
-``/api/v1/datasets/download/{owner}/{slug}/{filename}``. That is enough to build and validate the
+*The dense collection needs no credentials at all.* Its root files -- ``metadata.csv``,
+``image_counts.csv``, ``image_types.csv``, ``README.md``, plus the undocumented
+``pngs/image_info.csv`` -- are served straight from
+``/api/v1/datasets/download/{owner}/{slug}/{filename}``, which is enough to build and validate the
 whole label and split pipeline before any image is downloaded. :func:`fetch_public_metadata` uses
-this path.
+that path.
 
-*Images need a token.* Anything under ``img/`` or ``pngs/`` returns 404 unauthenticated.
+**So are its images.** Re-tested on 2026-11-22 with ``HOME`` pointed at an empty directory and
+``KAGGLE_API_TOKEN`` unset: listing ``pngs/`` returned all 989 entries and
+``pngs/0001_1_B_R_MLO_MAM.png`` downloaded in full, 7158545 bytes, through both the plain URL and
+``kagglehub.dataset_download``. An earlier version of this docstring claimed "Images need a token --
+anything under ``img/`` or ``pngs/`` returns 404 unauthenticated", and a long detour through Kaggle
+authentication was built on that claim. It no longer holds for the dense collection, whether because
+the dataset's visibility changed or because the original 404 had another cause. **A fresh clone can
+therefore fetch everything the dense pipeline needs with no Kaggle account.**
+
+*The adipose collection is different and still needs a token*, because it is a private share rather
+than a public dataset. Credentials are therefore still resolved, and the dense tier is treated as
+"no token required" rather than "no token accepted" -- if the owner re-gates it, a token in the
+environment keeps working without a code change.
 
 Credentials are resolved by :func:`ensure_credentials`, which never logs or echoes the token::
 
@@ -59,7 +72,20 @@ HANDLES = {
 RAW_SUBDIR = {"dense": "rdbmc", "adipose": "rabmc"}
 
 #: Files RDBMC serves without credentials.
-PUBLIC_ROOT_FILES = ("metadata.csv", "image_counts.csv", "image_types.csv", "README.md")
+#:
+#: ``pngs/image_info.csv`` is not advertised anywhere in the dataset description -- it only turns up
+#: by listing the folder (:func:`list_folder`) -- but it is served on the same unauthenticated path
+#: as the root files and is worth having: one row per image with its ``shape``, ``dtype``, ``min``,
+#: ``max`` and DICOM bit-depth fields. It is what establishes that all 494 images are 12-bit stored
+#: in unsigned ``uint16`` with no MONOCHROME1 inversion, which is the assumption
+#: :mod:`src.images` percentile-windowing rests on.
+PUBLIC_ROOT_FILES = (
+    "metadata.csv",
+    "image_counts.csv",
+    "image_types.csv",
+    "README.md",
+    "pngs/image_info.csv",
+)
 
 _PUBLIC_URL = "https://www.kaggle.com/api/v1/datasets/download/{handle}/{filename}"
 
@@ -163,8 +189,11 @@ def fetch_public_metadata(dest: Path | None = None) -> list[Path]:
 
     written = []
     for filename in PUBLIC_ROOT_FILES:
-        url = _PUBLIC_URL.format(handle=HANDLES["dense"], filename=filename)
+        # A nested name must be percent-encoded in the URL but kept as a path locally, so that
+        # pngs/image_info.csv lands beside the images rather than as a file called "pngs%2F...".
+        url = _PUBLIC_URL.format(handle=HANDLES["dense"], filename=filename.replace("/", "%2F"))
         target = dest / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
         # A generic client name: the dataset owner has no need for our identity.
         request = urllib.request.Request(url, headers={"User-Agent": "mirpr-research-client"})
         with urllib.request.urlopen(request) as response, target.open("wb") as handle:
@@ -184,30 +213,76 @@ def download(collection: str, path: str | None = None, out: Path | None = None) 
     """
     if collection not in HANDLES:
         raise ValueError(f"unknown collection {collection!r}; expected one of {sorted(HANDLES)}")
-    if not ensure_credentials():
-        raise RuntimeError(
-            f"no Kaggle credentials. Set {TOKEN_ENV_VAR} in the environment, or write the token to "
-            f"{TOKEN_FILE} (gitignored)."
-        )
+
+    # Opportunistic. The dense collection downloads unauthenticated (see the module docstring), so
+    # refusing locally without a token would block the one collection that needs none. A token is
+    # still used when present, which is what the private adipose share requires.
+    authenticated = ensure_credentials()
 
     import kagglehub
 
-    resolved = kagglehub.dataset_download(HANDLES[collection], path=path, output_dir=str(out) if out else None)
+    try:
+        resolved = kagglehub.dataset_download(
+            HANDLES[collection], path=path, output_dir=str(out) if out else None
+        )
+    except Exception as error:
+        if authenticated:
+            raise
+        # Without credentials a gated file surfaces as a bare 404, which is the single most
+        # confusing failure in this module's history. Say what it probably means.
+        raise RuntimeError(
+            f"could not fetch {path or 'the whole collection'!r} from the {collection!r} "
+            f"collection, and no Kaggle credentials were available ({type(error).__name__}: "
+            f"{error}). The dense collection is public, so this most likely means it has been "
+            f"re-gated or the adipose share was requested. Log in with "
+            f"`kaggle auth login --no-launch-browser`, or set {TOKEN_ENV_VAR} in the environment, "
+            f"then re-run -- fetches are idempotent."
+        ) from error
     return Path(resolved)
 
 
 def list_folder(collection: str, folder: str) -> list[str]:
-    """Names of the files directly inside ``folder`` of a collection.
+    """Paths of the files under ``folder`` in a collection, recursively.
 
     Uses kagglehub's folder-listing helper. That helper is not part of kagglehub's documented public
     API, so this is the one place in the package that could break on a kagglehub upgrade; it is
     isolated here deliberately and is only ever used for exploration, never on a training path.
-    """
-    if not ensure_credentials():
-        raise RuntimeError(f"no Kaggle credentials; see {TOKEN_FILE}")
 
+    Three things the helper requires, each of which it fails on rather than arranging itself, and
+    all three of which are why calling it is not a one-liner:
+
+    * an API client, which must come from the ``build_kaggle_client`` context manager -- that is
+      what applies the resolved credentials, so a client built outside it stays anonymous;
+    * a **versioned** handle. The helper raises ``ValueError("No version provided")`` otherwise,
+      because the Kaggle file-tree endpoint takes a version number, not "latest";
+    * a normalised path, so ``"pngs"``, ``"pngs/"`` and ``"/pngs"`` all resolve alike.
+
+    Listing follows the same access tiers as the rest of the module: the dense collection's tree is
+    public -- verified unauthenticated, 989 entries under ``pngs/`` -- and the adipose share's is
+    not.
+
+    Written against kagglehub 1.0.3, whose signature is
+    ``_list_dataset_folder_files(api_client, handle, folder)``. Earlier releases took
+    ``(handle, folder)``; if this raises :class:`TypeError` after an upgrade, that argument list has
+    moved again.
+    """
+    if collection not in HANDLES:
+        raise ValueError(f"unknown collection {collection!r}; expected one of {sorted(HANDLES)}")
+
+    # Opportunistic, not required. Listing the *public* dense collection needs no credentials --
+    # verified with HOME pointed at an empty directory and KAGGLE_API_TOKEN unset, which still
+    # returned all 989 entries under ``pngs/``. So this mirrors :func:`fetch_public_metadata`: use a
+    # token when one is around (the adipose share does need it) and let Kaggle refuse otherwise,
+    # rather than refusing locally and making the dense collection look gated when it is not.
+    ensure_credentials()
+
+    from kagglehub.clients import build_kaggle_client
+    from kagglehub.dataset_paths import normalize_dataset_path
     from kagglehub.handle import parse_dataset_handle
-    from kagglehub.http_resolver import _list_dataset_folder_files
+    from kagglehub.http_resolver import _get_current_version, _list_dataset_folder_files
 
     handle = parse_dataset_handle(HANDLES[collection])
-    return list(_list_dataset_folder_files(handle, folder))
+    with build_kaggle_client() as api_client:
+        if not handle.is_versioned():
+            handle = handle.with_version(_get_current_version(api_client, handle))
+        return list(_list_dataset_folder_files(api_client, handle, normalize_dataset_path(folder)))
