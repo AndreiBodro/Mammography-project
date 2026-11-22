@@ -236,10 +236,26 @@ class BreastImageDataset(Dataset):
     never the image. :func:`breast_groups` supplies the keys.
     """
 
-    def __init__(self, items: list[ImageItem], train: bool, size: int = INPUT_SIZE) -> None:
+    def __init__(
+        self,
+        items: list[ImageItem],
+        train: bool,
+        size: int = INPUT_SIZE,
+        cache_size: int = CACHE_SIZE,
+    ) -> None:
+        if size > cache_size:
+            # Upsampling a cached image back above the size it was cached at invents no detail, so a
+            # resolution experiment run this way measures nothing. It is a silent failure otherwise:
+            # the run completes and the numbers look plausible. Rebuild the cache instead:
+            #     python -m src.images --size <cache_size>
+            raise ValueError(
+                f"input size {size} exceeds the cache size {cache_size}: this would upsample and "
+                f"measure nothing. Build the cache at {size}px first "
+                f"(python -m src.images --size {size}), then pass --cache-size {size}."
+            )
         self.items = items
         self.transform = build_transforms(train, size)
-        self.cache_size = CACHE_SIZE
+        self.cache_size = cache_size
 
     def __len__(self) -> int:
         return len(self.items)

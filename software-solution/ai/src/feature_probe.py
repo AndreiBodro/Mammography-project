@@ -53,6 +53,7 @@ def extract_features(
     input_size: int = 384,
     batch_size: int = 16,
     workers: int = 2,
+    cache_size: int = images_module.CACHE_SIZE,
 ) -> np.ndarray:
     """Penultimate-layer features for each image, with the backbone in eval mode throughout.
 
@@ -72,7 +73,9 @@ def extract_features(
     model = model.to(target).eval()
 
     loader = DataLoader(
-        images_module.BreastImageDataset(items, train=False, size=input_size),
+        images_module.BreastImageDataset(
+            items, train=False, size=input_size, cache_size=cache_size
+        ),
         batch_size=batch_size,
         shuffle=False,
         num_workers=workers,
@@ -148,15 +151,21 @@ def main() -> None:
     parser.add_argument("--splits", type=int, default=splits.DEFAULT_SPLITS)
     parser.add_argument("--collections", default="dense")
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument(
+        "--cache-size",
+        type=int,
+        default=images_module.CACHE_SIZE,
+        help="which preprocessing cache to read; must be >= --input-size",
+    )
     args = parser.parse_args()
 
     collections = tuple(c.strip() for c in args.collections.split(",") if c.strip())
     cohort = cohort_module.build(collections=collections)
-    items = images_module.items_for(cohort.records)
+    items = images_module.items_for(cohort.records, size=args.cache_size)
     if not items:
         raise SystemExit(
-            f"no cached images under {images_module.cache_root()}. "
-            "Run `python -m src.images` first."
+            f"no cached images under {images_module.cache_root()}/{args.cache_size}. "
+            f"Run `python -m src.images --size {args.cache_size}` first."
         )
     print(f"{len(items)} images over {len({i.record.breast_id for i in items})} breasts")
 
@@ -165,6 +174,7 @@ def main() -> None:
         backbone=args.backbone,
         input_size=args.input_size,
         workers=args.workers,
+        cache_size=args.cache_size,
     )
     _ids, matrix, targets, groups = pool_features(items, features, cohort.records)
     print(f"breast feature matrix {matrix.shape}, positives {targets.sum()}/{len(targets)}")
@@ -200,6 +210,7 @@ def main() -> None:
             {
                 "backbone": args.backbone,
                 "input_size": args.input_size,
+                "cache_size": args.cache_size,
                 "C": args.inverse_regularisation,
                 "cohort": {
                     "breasts": len(targets),

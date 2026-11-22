@@ -202,9 +202,14 @@ def _loaders(
     batch_size: int,
     input_size: int,
     workers: int,
+    cache_size: int,
 ) -> tuple[DataLoader, DataLoader]:
-    train_set = images_module.BreastImageDataset(train_items, train=True, size=input_size)
-    test_set = images_module.BreastImageDataset(test_items, train=False, size=input_size)
+    train_set = images_module.BreastImageDataset(
+        train_items, train=True, size=input_size, cache_size=cache_size
+    )
+    test_set = images_module.BreastImageDataset(
+        test_items, train=False, size=input_size, cache_size=cache_size
+    )
     common = {"num_workers": workers, "pin_memory": torch.cuda.is_available()}
     return (
         DataLoader(train_set, batch_size=batch_size, shuffle=True, drop_last=False, **common),
@@ -267,12 +272,13 @@ def train_fold(
     trainable_blocks: int,
     input_size: int,
     workers: int,
+    cache_size: int,
     target: torch.device,
 ) -> np.ndarray:
     """Train on one partition and return image-level probabilities for the test items."""
     torch.manual_seed(SEED)
     train_loader, test_loader = _loaders(
-        train_items, test_items, batch_size, input_size, workers
+        train_items, test_items, batch_size, input_size, workers, cache_size
     )
 
     model = build_model(backbone, trainable_blocks).to(target)
@@ -308,6 +314,7 @@ def evaluate(
     learning_rate: float = 3e-4,
     trainable_blocks: int = 0,
     input_size: int = images_module.INPUT_SIZE,
+    cache_size: int = images_module.CACHE_SIZE,
     n_splits: int = splits.DEFAULT_SPLITS,
     repeats: int = splits.DEFAULT_REPEATS,
     workers: int = 2,
@@ -315,11 +322,12 @@ def evaluate(
 ) -> Result:
     """Run one backbone over repeated patient-grouped folds, scoring at breast level."""
     target = device()
-    items = images_module.items_for(records)
+    items = images_module.items_for(records, size=cache_size)
     if not items:
         raise RuntimeError(
-            f"no cached images found under {images_module.cache_root()}. "
-            "Run `python -m src.images` first (and `python -m src.fetch_images` before that)."
+            f"no cached images found under {images_module.cache_root()}/{cache_size}. "
+            f"Run `python -m src.images --size {cache_size}` first "
+            "(and `python -m src.fetch_images` before that)."
         )
 
     # Folds are over breasts, so this branch and the text branch share partitions exactly.
@@ -350,6 +358,7 @@ def evaluate(
             trainable_blocks,
             input_size,
             workers,
+            cache_size,
             target,
         )
         breast_ids, pooled, breast_targets = pool_to_breast(test_items, probabilities)
@@ -383,6 +392,12 @@ def main() -> None:
         help="0 = linear probe (head only); above 0 is NOT comparable across backbones, see module docstring",
     )
     parser.add_argument("--input-size", type=int, default=images_module.INPUT_SIZE)
+    parser.add_argument(
+        "--cache-size",
+        type=int,
+        default=images_module.CACHE_SIZE,
+        help="which preprocessing cache to read; must be >= --input-size or the run upsamples",
+    )
     parser.add_argument("--repeats", type=int, default=splits.DEFAULT_REPEATS)
     parser.add_argument("--splits", type=int, default=splits.DEFAULT_SPLITS)
     parser.add_argument("--workers", type=int, default=2)
@@ -398,7 +413,11 @@ def main() -> None:
 
     built = cohort_module.build(label_track=args.label_track, collections=("dense",))
     print(built.summary())
-    print(f"device: {device()} | cached images: {len(images_module.cached_basenames())}")
+    print(
+        f"device: {device()} | cache {args.cache_size}px, "
+        f"{len(images_module.cached_basenames(args.cache_size))} images | "
+        f"input {args.input_size}px"
+    )
     print()
 
     names = sorted(BACKBONES) if args.backbone == "all" else [args.backbone]
@@ -414,6 +433,7 @@ def main() -> None:
                 learning_rate=args.learning_rate,
                 trainable_blocks=args.trainable_blocks,
                 input_size=args.input_size,
+                cache_size=args.cache_size,
                 n_splits=args.splits,
                 repeats=args.repeats,
                 workers=args.workers,
