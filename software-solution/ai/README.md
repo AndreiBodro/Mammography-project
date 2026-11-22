@@ -123,6 +123,8 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `images.py` | preprocessing and the image dataset |
 | `text_baseline.py` | TF-IDF baselines |
 | `image_baseline.py` | pretrained CNN backbones |
+| `feature_probe.py` | scikit-learn probe on frozen features — the image branch's control |
+| `fusion.py` | late fusion of the two branches, on the folds both of them used |
 
 ## Reproducing
 
@@ -133,6 +135,40 @@ python -m src.images             # build the preprocessing cache
 python -m src.run_text_baseline  # text metrics -> artifacts/text_baseline_metrics.json
 python -m src.image_baseline --smoke   # prove the training loop runs before spending GPU hours
 ```
+
+**No Kaggle account is needed for any of that.** The dense collection is public, images included —
+verified with `HOME` pointed at an empty directory and `KAGGLE_API_TOKEN` unset. Only the adipose
+collection, which is a private share, requires credentials; `fetch.py` uses a token when one is
+present and never refuses locally for want of one.
+
+Then the two runs that produce reportable numbers, and the fusion that consumes them:
+
+```sh
+python -m src.feature_probe      # control: expect ROC-AUC ~0.630 on the dense cohort
+python -m src.image_baseline --backbone all --epochs 30 --trainable-blocks 0
+python -m src.fusion --backbone resnet50   # joins both branches -> artifacts/fusion_metrics.json
+```
+
+Pass `--backbone` rather than letting fusion choose. Without it, the image branch is the entry with
+the best mean PR-AUC, and on the committed artifact that margin is **0.0013** between convnext_tiny
+and resnet50 (paired p = 0.979) — selection on noise. resnet50 is the reported configuration because
+it is the one backbone significantly above the calibrated null (p = 0.004), a criterion that looks
+only at the branch and so cannot bias the fusion result.
+
+**Run `feature_probe.py` after any change to the training loop, the preprocessing or the
+transforms.** Fitting a logistic regression to frozen ResNet-50 features and training an
+`nn.Linear(2048, 2)` head on those same features are the *same model*, so the two must agree within
+noise. For weeks they did not — the probe reached 0.630 while the trained head sat at 0.42–0.46,
+below chance — and that gap was a frozen-`BatchNorm` bug (see `image_baseline.set_train_mode`). The
+probe is a control, not a number to report.
+
+`fusion.py` re-runs the text branch itself (seconds on CPU) and reads the image branch's
+out-of-fold predictions from `artifacts/image_baseline_metrics.json`, so the expensive half is
+never repeated. Both branches derive their folds from `splits.repeated_folds` on the same cohort
+with the same seed, so the partitions coincide by construction; `fusion.py` verifies that rather
+than assuming it, and refuses to run on mismatched repeats, unknown breast ids or incomplete
+coverage. Give each configuration its own `MIRPR_ARTIFACT_DIR` — both scripts always write to the
+same filename, so otherwise the second run overwrites the first.
 
 ## Running on a cluster
 
@@ -152,9 +188,18 @@ first use. Compute nodes are often firewalled, so fetch them on a login node fir
 cache:
 
 ```sh
-export TORCH_HOME=/scratch/$USER/torch
+export TORCH_HOME=$HOME/.cache/torch   # absolute, always: see below
 python -c "from torchvision import models; models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V2)"
 ```
+
+**Set `TORCH_HOME` to an absolute path; do not rely on the default.** If `XDG_CACHE_HOME` is set but
+*empty* — as it is on the UBB cluster box — torch computes its cache directory as the **relative**
+path `torch`, because `os.getenv("XDG_CACHE_HOME", "~/.cache")` returns `""` for a set-but-empty
+variable instead of the default. Weights then land under whatever the current working directory is,
+every run from a new directory re-downloads ~290 MB, and because the resulting `torch/` sits beside
+`src/`, `ruff` reads `import torch` as a first-party package and reports different results depending
+on where you invoke it. Check with `python -c "import torch; print(torch.hub.get_dir())"` — the
+answer must be absolute.
 
 ## Results so far
 
@@ -171,3 +216,50 @@ Dense-only is the honest headline: a single collection, a curated label, and a l
 ROC-AUC 1.000, the two differ in prevalence, so collection identity alone predicts the label at
 0.561, and cross-collection transfer is *below chance* (0.348 / 0.358). Per-collection figures are
 the ones to quote.
+
+Image only, dense cohort, linear probes at 30 epochs on the same folds (`--trainable-blocks 0`):
+
+| Backbone | ROC-AUC | PR-AUC | p vs calibrated null |
+| -------- | ------- | ------ | -------------------- |
+| **resnet50** | **0.593 ± 0.116** | 0.552 ± 0.117 | **0.004** |
+| convnext_tiny | 0.571 ± 0.137 | 0.553 ± 0.127 | 0.025 |
+| efficientnet_v2_s | 0.559 ± 0.105 | 0.517 ± 0.111 | 0.055 |
+
+The null is **0.513 ± 0.087**, calibrated over 20 label shuffles — not 0.5. The three backbones are
+**not** separable from one another (pairwise paired p = 0.24–0.98, bar efficientnet-vs-resnet50 on
+PR-AUC at 0.042); what the table establishes is that the branch beats chance with the first two.
+Compare configurations **paired over the shared folds**, never by their means: the 30-vs-60-epoch
+choice looked like a 0.005 difference in the means and was settled only by the paired test.
+
+**Resolution is the single biggest lever found so far.** resnet50, 30 epochs, same folds:
+
+| Input | ROC-AUC | PR-AUC |
+| ----- | ------- | ------ |
+| 384 px | 0.593 ± 0.116 | 0.552 ± 0.117 |
+| **768 px** | **0.645 ± 0.109** | **0.605 ± 0.119** |
+
++0.055 PR-AUC paired (17/25 folds, p = 0.010) **with the batch-size confound controlled**: 768 px
+needed batch 8 to fit in 8 GB, so a 384 px run at batch 8 was added to separate the two. Batch
+16 → 8 is worth −0.002 PR-AUC (p = 0.40); the whole gain is resolution. 1536 px needs the cache
+rebuilt and is untested.
+
+Late fusion, resnet50 at **768 px**, paired per-fold against text alone:
+
+| Combiner | ROC-AUC | PR-AUC | Δ PR-AUC | Folds better | p |
+| -------- | ------- | ------ | -------- | ------------ | - |
+| text only | 0.801 ± 0.085 | 0.693 ± 0.113 | — | — | — |
+| image only | 0.645 ± 0.109 | 0.605 ± 0.119 | −0.087 | 7/25 | 0.030 |
+| **`mean`** | **0.829 ± 0.068** | **0.768 ± 0.082** | **+0.076** | **23/25** | **<0.001** |
+| `stack_lr` | 0.811 ± 0.082 | 0.727 ± 0.107 | +0.034 | 17/25 | 0.007 |
+
+**Imaging adds signal text does not have**, even though the image branch alone is much the weaker:
++0.076 PR-AUC on 23 of 25 folds. Quote `mean` — it fits nothing, so it is both the strongest and the
+most deployable; its one weakness is that it cannot reweight a mis-scaled branch, which is why
+`stack_lr` stays in the table. Improving the image branch from 384 to 768 px lifted `mean` from
++0.052 to +0.076 and left `stack_lr` at +0.034, which is what a meta-learner starved of data looks
+like. `rank_mean` and `stack_lr_calibrated` are in the artifact but are **transductive** — they rank
+within the test fold — so they are not deployable and are not quoted.
+
+Artifacts: `image_baseline_metrics.json` is the three-backbone 384 px comparison,
+`image_baseline_metrics_768.json` the adopted 768 px run, and `fusion_metrics.json` records which of
+them it consumed under `image_source`.
