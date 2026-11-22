@@ -707,9 +707,42 @@ is resolution**, and the batch change had been marginally *masking* it.
 
 This is the same conclusion §4.7 reached for stage 2 by a different route and on a different
 architecture: there, 38% of annotated lesions were smaller than a single ViT patch at 224 px. Two
-tasks, two backbones, two kinds of evidence, one answer — whole-image downsampling, not model
-capacity or dataset size, is this project's binding constraint. 1536 px would need the preprocessing
-cache rebuilt and is the obvious next experiment.
+tasks, two backbones, two kinds of evidence, one answer — up to 768 px, whole-image downsampling,
+not model capacity or dataset size, is this project's binding constraint.
+
+#### The curve turns over at 1536 px
+
+That qualifier is there because the next step was run and it went the other way. 1536 px needs
+batch 4 to fit in 8 GB, so by the rule just established it was paired with a 768 px batch-4 control.
+
+| ResNet-50 linear probe, 30 epochs, 5 × 5 folds | ROC-AUC | PR-AUC | Recall | GPU time |
+| --- | --- | --- | --- | --- |
+| 384 px, batch 16 | 0.593 ± 0.116 | 0.552 ± 0.117 | 0.429 | 23 min |
+| **768 px, batch 8** (adopted) | **0.645 ± 0.109** | **0.605 ± 0.119** | 0.387 | 45 min |
+| 768 px, batch 4 (control) | 0.648 ± 0.108 | 0.607 ± 0.115 | 0.303 | 44 min |
+| 1536 px, batch 4 | 0.575 ± 0.117 | 0.534 ± 0.126 | 0.125 | 2 h 42 min |
+
+| Change, with the other held fixed | Δ ROC-AUC | Δ PR-AUC | Folds better | p |
+| --- | --- | --- | --- | --- |
+| Batch 8 → 4, at 768 px | +0.003 | +0.001 | 11/25, 12/25 | 0.88 / 0.72 |
+| **768 px → 1536 px, at batch 4** | **−0.072** | **−0.073** | **2/25, 3/25** | **0.00004 / 0.0001** |
+
+The batch size again does nothing, so the loss is all resolution. It is both larger and more
+consistent than the gain it reverses: worse on 22 of 25 folds, against 768 px being better on 18 of
+25. The branch is not merely weaker at 1536 px but close to degenerate — on PR-AUC it clears the
+calibrated null on 13 of 25 folds (p = 0.46) against 768 px's 20 of 25 (p = 0.001), recall falls
+monotonically with resolution (0.429 → 0.387 → 0.303 → 0.125), and accuracy at 1536 px (0.617) lands
+just below what a constant "negative" predictor scores (0.623).
+
+**A hypothesis, stated as one.** ResNet-50 downsamples by 32, so the final feature map is 12 × 12 at
+384 px, 24 × 24 at 768 px and 48 × 48 at 1536 px, and the probe sees it only after global average
+pooling. Higher resolution therefore both sharpens the convolutional features and averages them over
+more positions, diluting a finding that occupies a small part of the breast; somewhere between 768
+and 1536 px the second effect overtakes the first. If that is right the limitation is the pooling
+rather than the resolution, and the test is 1536 px with max or attention pooling, or with tiling and
+aggregation — which is also what §4.7 proposed for stage 2. Until that is run, the standing result is
+the measured one: **768 px is adopted and the resolution ladder stops there.** The fused figures in
+§5.6 are unaffected, since the adopted image branch did not change.
 
 ### 5.6 Does imaging add anything to text? (fusion)
 
@@ -799,12 +832,13 @@ modelling:
   the confound and licence reasons in §5.2, so nothing here speaks to generalisation. Its labels are
   additionally mined from free text where the dense labels come from a curated field, so a
   cross-collection test would conflate domain shift with a change in what the label means.
-- **Resolution is the binding constraint, and we have only started to lift it.** Going from 384 px to
-  768 px gained +0.055 PR-AUC with the batch-size confound controlled (§5.5) — more than any other
-  single change at this stage, and consistent with §4.7's independent finding at stage 2. 1536 px
-  needs the preprocessing cache rebuilt and is untested, so **we do not know where the curve flattens**.
-  Any figure in §5.5 or §5.6 should be read as a floor set by input resolution rather than as a
-  property of the backbone or the cohort size.
+- **Resolution mattered more than anything else we tried, and it is now exhausted.** 384 px → 768 px
+  gained +0.055 PR-AUC with the batch-size confound controlled (§5.5), more than any other single
+  change at this stage and consistent with §4.7's independent finding at stage 2. 768 px → 1536 px
+  then *lost* 0.073 PR-AUC on 22 of 25 folds. So the figures in §5.5 and §5.6 are no longer a floor
+  waiting to be raised by a bigger input — but why the curve turns over is a hypothesis about global
+  average pooling (§5.5), not an established mechanism, so "768 px is best" is a measurement about
+  this backbone and this head rather than a claim about the task.
 - **Still binary, still no localisation.** As at stage 2, the model predicts whether, not where.
 
 ---
@@ -888,14 +922,18 @@ layers still updating their running statistics — and it was caught only by a c
 mathematically equivalent routes to the same model (§5.5). We had a careful reflex for results that
 looked too good and none for a result that looked implausibly bad.
 
-**Stage 4.** Two improvements, in priority order, and stage 3 turned the case for the first from a
-hypothesis into a measurement: raising the adenopathy branch from 384 px to 768 px gained more than
-any other change tried, and 1536 px is untested, so the curve has not been shown to flatten.
-First, **raise the effective resolution** — tile
-each mammogram at native resolution instead of downsampling the whole image to 224 px, since 38% of
-our annotated lesions are currently smaller than a single ViT patch (§4.7). This is the change most
-likely to move the metrics. Second, **explainability** (Grad-CAM or attention rollout) to turn the
-classifier into a localiser, which both satisfies the explainability criterion and makes the red
+**Stage 4.** Two improvements, in priority order, and stage 3 settled which of them is which.
+Raising the adenopathy branch from 384 px to 768 px gained more than any other change tried, but
+1536 px then *lost* 0.073 PR-AUC on 22 of 25 folds (§5.5), so simply enlarging the input is spent as
+a lever. First, **raise the effective resolution without averaging it away** — tile each mammogram at
+native resolution, or replace global average pooling with max or attention pooling, instead of
+downsampling (or upsampling) the whole image into one pooled vector. 38% of our annotated lesions are
+smaller than a single ViT patch at 224 px (§4.7), and the 1536 px collapse is consistent with the
+opposite failure at the other end, a small finding diluted across 48 × 48 pooled positions. This is
+still the change most likely to move the metrics, but the reason is now pooling rather than pixels.
+Second, **explainability** (Grad-CAM or attention rollout) to turn the classifier into a localiser,
+which both satisfies the explainability criterion, gives direct evidence for or against that pooling
+account, and makes the red
 overlay in the application meaningful.
 
 **Stage 5.** Replace `mock_model.predict()` with the trained model behind the existing API contract.

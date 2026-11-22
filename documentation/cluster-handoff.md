@@ -289,9 +289,33 @@ Feeding the 768px branch into fusion lifted `mean` from +0.052 to **+0.076 PR-AU
 nothing and does nothing for the one starved of data to fit. `artifacts/image_baseline_metrics_768.json`
 is the adopted run; `artifacts/fusion_metrics.json` now records its source under `image_source`.
 
-**Next:** 1536px, which *does* need the cache rebuilt (`python -m src.images --size 1536`, the cache
-is currently 1024px so 1536 would otherwise upsample). The curve has not been shown to flatten, so
-this is the highest-value remaining experiment. Expect to drop the batch to 4 and to control for it.
+**1536px was then run, and it is worse — the resolution ladder stops at 768px.** Cache rebuilt at
+1536px (`python -m src.images --size 1536`, 494 images, 459 MB; the 1024px cache is kept at 210 MB),
+and `~/mirpr-runs/resolution_1536.sh` ran 1536px at batch 4 followed by 768px at batch 4 as the
+control:
+
+| resnet50, 30 epochs, 25 folds | ROC-AUC | PR-AUC | Recall | GPU time |
+| --- | --- | --- | --- | --- |
+| **768px batch 8** (adopted) | **0.645 ± 0.109** | **0.605 ± 0.119** | 0.387 | 45 min |
+| 768px batch 4 (control) | 0.648 ± 0.108 | 0.607 ± 0.115 | 0.303 | 44 min |
+| 1536px batch 4 | 0.575 ± 0.117 | 0.534 ± 0.126 | 0.125 | 2 h 42 min |
+
+Paired: batch 8 → 4 at 768px is **+0.001 PR-AUC (p = 0.72)**, so the confound is again null, and
+768 → 1536px at batch 4 is **−0.073 PR-AUC, worse on 22 of 25 folds (p = 0.0001)**. At 1536px the
+branch no longer clears the calibrated null on PR-AUC (13/25, p = 0.46) and recall falls to 0.125,
+with accuracy (0.617) just under a constant-negative predictor (0.623) — close to degenerate, not
+merely weaker. Artifacts: `~/mirpr-runs/res1536_resnet50/` and `~/mirpr-runs/batch4_768_resnet50/`.
+
+**Fusion was not re-run, deliberately:** the adopted image branch did not change, so
+`artifacts/fusion_metrics.json` still matches its source. Earlier resolution steps did move the fused
+headline, which is why this is worth stating rather than assuming.
+
+**Next:** the hypothesis is that the turnover is **global average pooling**, not resolution —
+resnet50's final map is 12×12 / 24×24 / 48×48 at 384 / 768 / 1536px and the probe sees it only
+pooled, so extra resolution eventually dilutes a local finding faster than it sharpens it. Test with
+max or attention pooling, or tiling, at 1536px. Cheap partial check first: `feature_probe` at 1536px
+(`~/mirpr-runs/probe_highres.sh`, written but never launched) separates a representation problem from
+an optimisation one.
 
 ### Step 3 — Late fusion (the actual research question)
 

@@ -231,17 +231,29 @@ PR-AUC at 0.042); what the table establishes is that the branch beats chance wit
 Compare configurations **paired over the shared folds**, never by their means: the 30-vs-60-epoch
 choice looked like a 0.005 difference in the means and was settled only by the paired test.
 
-**Resolution is the single biggest lever found so far.** resnet50, 30 epochs, same folds:
+**Resolution is the single biggest lever found, and 768 px is where it peaks.** resnet50, 30 epochs,
+same folds:
 
-| Input | ROC-AUC | PR-AUC |
-| ----- | ------- | ------ |
-| 384 px | 0.593 ± 0.116 | 0.552 ± 0.117 |
-| **768 px** | **0.645 ± 0.109** | **0.605 ± 0.119** |
+| Input | Batch | ROC-AUC | PR-AUC | Recall |
+| ----- | ----- | ------- | ------ | ------ |
+| 384 px | 16 | 0.593 ± 0.116 | 0.552 ± 0.117 | 0.429 |
+| **768 px** | **8** | **0.645 ± 0.109** | **0.605 ± 0.119** | 0.387 |
+| 768 px | 4 | 0.648 ± 0.108 | 0.607 ± 0.115 | 0.303 |
+| 1536 px | 4 | 0.575 ± 0.117 | 0.534 ± 0.126 | 0.125 |
 
-+0.055 PR-AUC paired (17/25 folds, p = 0.010) **with the batch-size confound controlled**: 768 px
-needed batch 8 to fit in 8 GB, so a 384 px run at batch 8 was added to separate the two. Batch
-16 → 8 is worth −0.002 PR-AUC (p = 0.40); the whole gain is resolution. 1536 px needs the cache
-rebuilt and is untested.
+384 → 768 px is +0.055 PR-AUC paired (17/25 folds, p = 0.010); 768 → 1536 px is **−0.073 PR-AUC
+(3/25 folds, p = 0.0001)**, and at 1536 px the branch no longer clears the calibrated null on PR-AUC
+(13/25, p = 0.46) while its recall collapses to 0.125. Both steps were run **with the batch-size
+confound controlled**, because each needed a smaller batch to fit in 8 GB: batch 16 → 8 at 384 px is
+worth −0.002 PR-AUC (p = 0.40) and batch 8 → 4 at 768 px is worth +0.001 (p = 0.72), so both the gain
+and the loss are resolution. **Any run that lowers the batch to fit a bigger input owes this control.**
+
+The working hypothesis for the turnover is pooling, not pixels: resnet50's final feature map is
+12 × 12 / 24 × 24 / 48 × 48 at those three inputs and the probe sees it only after global average
+pooling, so past some point extra resolution dilutes a local finding across more positions than it
+sharpens. Untested — it predicts that max or attention pooling, or tiling, would not degrade this way.
+Build a cache before raising the input (`python -m src.images --size N`); the dataset now raises
+rather than silently upsample from a smaller cache.
 
 Late fusion, resnet50 at **768 px**, paired per-fold against text alone:
 
