@@ -95,12 +95,59 @@ def _get_module(model: nn.Module, path: str) -> tuple[nn.Module, str]:
     return parent, parts[-1]
 
 
+#: Normalisation layers that keep running statistics, and so change behaviour between train and
+#: eval mode. LayerNorm and GroupNorm are deliberately absent: they normalise per sample and hold no
+#: buffers, so freezing their parameters really does freeze them.
+_NORM_WITH_RUNNING_STATS = (
+    nn.BatchNorm1d,
+    nn.BatchNorm2d,
+    nn.BatchNorm3d,
+    nn.SyncBatchNorm,
+)
+
+
 def _trainable_stages(model: nn.Module, name: str) -> list[nn.Module]:
     """The backbone's stages, outermost last, so the final ones can be unfrozen."""
     if name == "resnet50":
         return [model.layer1, model.layer2, model.layer3, model.layer4]
     # Both ConvNeXt and EfficientNetV2 expose their stages as `features`.
     return list(model.features)
+
+
+def set_train_mode(model: nn.Module) -> int:
+    """Put the model in training mode **without un-freezing frozen normalisation layers**.
+
+    ``requires_grad = False`` freezes a module's *parameters*. A ``BatchNorm`` layer's
+    ``running_mean`` and ``running_var`` are **buffers**, not parameters, so they are untouched by
+    that and keep updating on every forward pass while the module is in training mode. The layer
+    also normalises by the *current batch's* statistics rather than the pretrained running ones.
+
+    On this project that was not a subtlety but the dominant effect. With ``--trainable-blocks 0``
+    and a nominally frozen ResNet-50 trunk, 53 ``BatchNorm2d`` layers were silently re-estimating
+    their statistics from 16-image mammogram batches: five epochs alone moved ``running_mean`` by a
+    median of 5.7% (max absolute change 7.2). The head therefore trained against batch-normalised
+    activations and was then evaluated, under ``model.eval()``, against drifted running statistics
+    -- a train/test mismatch on top of a corrupted trunk. Breast-level ROC-AUC came out at
+    **0.42-0.46**, consistently below chance across ten repeat-level evaluations, while the very
+    same frozen features scored **0.630** under a plain scikit-learn probe.
+
+    Returns the number of normalisation layers held in evaluation mode, so a caller can report it
+    rather than take this on trust.
+
+    Note that this asymmetry would have corrupted the three-backbone comparison in particular:
+    ResNet-50 and EfficientNetV2-S use BatchNorm and are affected, while ConvNeXt-Tiny uses
+    LayerNorm, which keeps no running statistics and so was never affected at all.
+    """
+    model.train()
+    frozen = 0
+    for module in model.modules():
+        # Frozen if its own parameters are frozen (or it has none, e.g. affine=False).
+        if isinstance(module, _NORM_WITH_RUNNING_STATS) and not any(
+            p.requires_grad for p in module.parameters(recurse=False)
+        ):
+            module.eval()
+            frozen += 1
+    return frozen
 
 
 def build_model(name: str, trainable_blocks: int = 1, dropout: float = 0.3) -> nn.Module:
@@ -236,7 +283,9 @@ def train_fold(
     scaler = torch.amp.GradScaler("cuda", enabled=target.type == "cuda")
 
     for _epoch in range(epochs):
-        model.train()
+        # NOT model.train(): that would un-freeze the trunk's BatchNorm statistics. See
+        # set_train_mode, which documents what that cost.
+        set_train_mode(model)
         for batch, labels in train_loader:
             batch = batch.to(target, non_blocking=True)
             labels = labels.to(target, non_blocking=True)
@@ -393,6 +442,9 @@ def main() -> None:
                 "trainable_blocks": r.trainable_blocks,
                 "seconds": r.seconds,
                 "metrics": {m: {"mean": r.mean(m), "sd": r.std(m)} for m in METRICS},
+                # The per-fold lists as well as the aggregates: a mean and an sd cannot support the
+                # paired per-fold comparison that a cohort this small needs (see src/fusion.py).
+                "folds": r.folds,
                 "out_of_fold": r.out_of_fold,
             }
             for r in results

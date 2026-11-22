@@ -243,6 +243,23 @@ high resolution on crops, or use an architecture built for the resolution mismat
 | ResNet-50 / ConvNeXt-T / EfficientNetV2-S, ImageNet-pretrained | Mandatory baselines. At n≈119, freeze most of the backbone and train a small head |
 | ViT-B/16 | What our pipeline already uses for DMID — reuse gives continuity with stages 1–2, but ViTs are the most data-hungry option here |
 
+> **"Freeze the backbone" has a trap that cost us a wrong conclusion.** Setting
+> `requires_grad = False` on every backbone parameter does **not** freeze a BatchNorm layer:
+> `running_mean` and `running_var` are buffers, not parameters, so under `model.train()` they keep
+> updating and the layer normalises by the current batch rather than by the pretrained statistics.
+> On our data this was the dominant effect — ResNet-50's 53 `BatchNorm2d` layers re-estimated
+> themselves from 16-image mammogram batches, and breast-level ROC-AUC sat at **0.42–0.46**, below
+> the calibrated null, for weeks under the mistaken label "undertraining". Holding frozen
+> normalisation layers in eval mode during training gives **0.593 ± 0.116** (30 epochs, 25 folds),
+> in line with the **0.630** a scikit-learn probe reaches on the identical frozen features.
+>
+> Two consequences for the comparison in this table. First, the bug is **architecture-dependent**:
+> ResNet-50 and EfficientNetV2-S use BatchNorm, ConvNeXt-Tiny uses LayerNorm and holds no running
+> statistics, so an uncorrected run would have reported a spurious architecture effect. Second, the
+> general lesson is that *two routes to the same frozen features must agree* — a linear probe fitted
+> by scikit-learn and a linear head trained by SGD are the same model, and a 0.2 AUC gap between
+> them is a bug, never a finding.
+
 ### 5.3 Mammography-specific and medical-pretrained
 
 | Model | Why relevant |
