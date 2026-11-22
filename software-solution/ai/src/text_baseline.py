@@ -154,6 +154,11 @@ class Result:
     scrubbed: bool
     include_biopsy: bool
     folds: dict[str, list[float]] = field(default_factory=dict)
+    #: ``{repeat: {breast_id: probability}}`` -- each breast predicted exactly once per repeat, by a
+    #: model that never saw that breast's patient. Mirrors ``image_baseline.Result.out_of_fold``
+    #: field for field, which is what lets :mod:`src.fusion` join the two branches without either
+    #: knowing about the other.
+    out_of_fold: dict[int, dict[str, float]] = field(default_factory=dict)
 
     def mean(self, metric: str) -> float:
         return float(np.mean(self.folds[metric]))
@@ -203,6 +208,7 @@ def evaluate(
     pipeline = _models(seed)[model_name]
     result = Result(model=model_name, scrubbed=scrub, include_biopsy=include_biopsy)
     result.folds = {metric: [] for metric in METRICS}
+    breast_ids = [record.breast_id for record in cohort.records]
 
     for fold in splits.repeated_folds(
         targets.tolist(), groups, n_splits=n_splits, repeats=repeats, seed=seed
@@ -213,6 +219,9 @@ def evaluate(
         probabilities = pipeline.predict_proba(documents[test].tolist())[:, 1]
         for metric, value in _score(targets[test], probabilities).items():
             result.folds[metric].append(value)
+        result.out_of_fold.setdefault(fold.repeat, {}).update(
+            {breast_ids[i]: float(p) for i, p in zip(test, probabilities, strict=True)}
+        )
 
     return result
 
