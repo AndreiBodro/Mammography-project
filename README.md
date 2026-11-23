@@ -64,11 +64,16 @@ documentation/  # technical report (LaTeX) and presentation slides
 
 ## Development environment (Nix)
 
-A Nix flake provides every tool needed: bun, Node.js, Python 3.14, uv, ruff, docker and docker-compose.
+A Nix flake provides every tool needed: bun, Node.js, Python 3.14 with all the libraries the AI
+notebooks and the backend import (PyTorch, transformers, scikit-learn, scikit-image, Jupyter, FastAPI,
+...), uv, ruff, docker and docker-compose.
 
 ```sh
 nix develop
 ```
+
+With [direnv](https://direnv.net) the shell loads automatically on `cd` into the repo; run
+`direnv allow` once to enable it.
 
 ## Running with Docker Compose
 

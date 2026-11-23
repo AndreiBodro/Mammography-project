@@ -76,3 +76,12 @@ ai/
 ├── notebooks/  # EDA and training, code cells alternating with explanations
 └── src/        # reusable helpers imported by the notebooks
 ```
+
+## Models
+
+| Model | Run | Metrics |
+| ----- | --- | ------- |
+| ViT fine-tuned from `google/vit-base-patch16-224-in21k` | `python -m src.train --epochs 40` | `artifacts/metrics.json` |
+| HOG features + SVM (classic baseline) | `python -m src.hog_svm` | `artifacts/metrics_hog_svm.json` |
+
+Both use the same seeded stratified split, so their test scores are directly comparable.

@@ -1,0 +1,35 @@
+{
+  "model": "HOG + SVM",
+  "hog": {
+    "image_size": 256,
+    "pixels_per_cell": 16,
+    "cells_per_block": 2,
+    "orientations": 9
+  },
+  "best_params": {
+    "svc__C": 10,
+    "svc__kernel": "rbf"
+  },
+  "cv_recall": 0.6658333333333334,
+  "split": {
+    "fit": 154,
+    "test": 26
+  },
+  "test": {
+    "accuracy": 0.6153846153846154,
+    "precision": 0.6,
+    "recall": 0.6923076923076923,
+    "f1": 0.6428571428571429,
+    "roc_auc": 0.6627218934911243,
+    "confusion_matrix": [
+      [
+        7,
+        6
+      ],
+      [
+        4,
+        9
+      ]
+    ]
+  }
+}
