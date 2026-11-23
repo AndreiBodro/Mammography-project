@@ -428,6 +428,40 @@ validation AUC peaked at epoch 13 and then drifted down — so the useful traini
 the first 15 epochs of a 40-epoch schedule, and best-checkpoint selection on validation AUC is what
 captures it. Simply training longer is not the lesson; the learning-rate schedule is.
 
+#### ResNet-50 comparison
+
+To compare the same Stage 2 task with a convolutional architecture, a separate ResNet-50 trainer
+uses the same 180-image sample, seed, stratified 126/28/26 split, augmentations, batch size (8),
+learning rate (3e-5), 15-epoch schedule and validation-AUC checkpoint selection. It starts from
+ImageNet-pretrained torchvision weights, replaces the final layer with a two-class head, and
+fine-tunes the final residual stage and head. Input normalization follows the ImageNet weights.
+The selected checkpoint is epoch 13 (validation AUC 0.673).
+
+| Metric | ViT-B/16, 15 epochs | ResNet-50, 15 epochs |
+| --- | ---: | ---: |
+| Accuracy | 0.654 | 0.615 |
+| Precision | 0.611 | **0.800** |
+| **Recall** | **0.846** | 0.308 |
+| F1 | **0.710** | 0.444 |
+| ROC-AUC | 0.680 | **0.746** |
+
+**ResNet-50 confusion matrix** (rows = true class):
+
+| | predicted normal | predicted abnormal |
+| --- | ---: | ---: |
+| **true normal** | 12 | 1 |
+| **true abnormal** | **9** | 4 |
+
+At the default 0.5 decision threshold, ResNet-50 identifies 4 of 13 abnormal images and misses 9;
+it flags only 1 of 13 normal images. This gives it higher precision than ViT, but substantially
+lower recall and F1 on this held-out set. Its higher ROC-AUC suggests the scores rank examples more
+usefully across thresholds, but the chosen threshold yields too few positive predictions for a
+screening task where missed findings are costly. Threshold selection should be tuned on validation
+data only and re-evaluated with cross-validation; these 26 test cases are too few to establish that
+one architecture is generally better. Training curves, confusion matrix and image-level error
+inspection are in `software-solution/ai/notebooks/03_resnet50_evaluation.ipynb`; the raw metrics are
+in `software-solution/ai/artifacts/metrics_resnet50.json`.
+
 Learning curves, confusion matrix and per-image error analysis are produced in
 `software-solution/ai/notebooks/02_training.ipynb`.
 

@@ -68,6 +68,43 @@ silently corrupt the labels:
 The dataset is published for research use and contains no patient identifiers. It is used here only
 for an academic course assignment. This work is a prototype and is **not** a medical device.
 
+## Stage 2 training implementations
+
+Install the AI dependencies once from this `ai/` directory before running either trainer:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+In VS Code, reload the workspace, open a notebook, choose **Select Kernel** in the upper right,
+and select the Python interpreter at `software-solution/ai/.venv/Scripts/python.exe`. The notebook
+kernel must use this environment; installing packages into another Python installation will not
+make them available to it.
+
+Then run the ResNet-50 trainer with the same environment:
+
+```powershell
+.venv\Scripts\python -m src.train_resnet50 --epochs 15
+```
+
+The first training run downloads the ImageNet-pretrained model weights.
+
+Two interchangeable image-level classifiers use the same DMID subset, seeded stratified split,
+augmentations, binary labels (`normal` / `abnormal`), and evaluation metrics:
+
+- **ViT-B/16:** `python -m src.train --epochs 15` (from this `ai/` directory). Uses the
+  ImageNet-21k pretrained Hugging Face checkpoint and fine-tunes the top transformer blocks.
+- **ResNet-50:** `python -m src.train_resnet50 --epochs 15` (from this `ai/` directory). Uses
+  torchvision's ImageNet-pretrained ResNet-50 and fine-tunes its final residual stage by default.
+
+Both scripts select the saved model by validation ROC-AUC and evaluate once on the held-out test
+split. Their weights and metrics are saved separately under `artifacts/` so either result can be
+reproduced and compared without overwriting the other.
+
+The ResNet-50 training curves, test metrics, confusion matrix and image-level error inspection are
+in `notebooks/03_resnet50_evaluation.ipynb`.
+
 ## Layout
 
 ```

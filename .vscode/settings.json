@@ -1,0 +1,4 @@
+{
+    "python.defaultInterpreterPath": "${workspaceFolder}/software-solution/ai/.venv/Scripts/python.exe",
+    "python-envs.defaultEnvManager": "ms-python.python:system"
+}
