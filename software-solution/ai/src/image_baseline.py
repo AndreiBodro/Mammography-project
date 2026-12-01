@@ -203,12 +203,13 @@ def _loaders(
     input_size: int,
     workers: int,
     cache_size: int,
+    resample: str = images_module.DEFAULT_RESAMPLE,
 ) -> tuple[DataLoader, DataLoader]:
     train_set = images_module.BreastImageDataset(
-        train_items, train=True, size=input_size, cache_size=cache_size
+        train_items, train=True, size=input_size, cache_size=cache_size, resample=resample
     )
     test_set = images_module.BreastImageDataset(
-        test_items, train=False, size=input_size, cache_size=cache_size
+        test_items, train=False, size=input_size, cache_size=cache_size, resample=resample
     )
     common = {"num_workers": workers, "pin_memory": torch.cuda.is_available()}
     return (
@@ -274,11 +275,12 @@ def train_fold(
     workers: int,
     cache_size: int,
     target: torch.device,
+    resample: str = images_module.DEFAULT_RESAMPLE,
 ) -> np.ndarray:
     """Train on one partition and return image-level probabilities for the test items."""
     torch.manual_seed(SEED)
     train_loader, test_loader = _loaders(
-        train_items, test_items, batch_size, input_size, workers, cache_size
+        train_items, test_items, batch_size, input_size, workers, cache_size, resample
     )
 
     model = build_model(backbone, trainable_blocks).to(target)
@@ -315,6 +317,7 @@ def evaluate(
     trainable_blocks: int = 0,
     input_size: int = images_module.INPUT_SIZE,
     cache_size: int = images_module.CACHE_SIZE,
+    resample: str = images_module.DEFAULT_RESAMPLE,
     n_splits: int = splits.DEFAULT_SPLITS,
     repeats: int = splits.DEFAULT_REPEATS,
     workers: int = 2,
@@ -322,11 +325,12 @@ def evaluate(
 ) -> Result:
     """Run one backbone over repeated patient-grouped folds, scoring at breast level."""
     target = device()
-    items = images_module.items_for(records, size=cache_size)
+    items = images_module.items_for(records, size=cache_size, resample=resample)
     if not items:
+        variant = images_module.cache_variant(cache_size, resample)
         raise RuntimeError(
-            f"no cached images found under {images_module.cache_root()}/{cache_size}. "
-            f"Run `python -m src.images --size {cache_size}` first "
+            f"no cached images found under {images_module.cache_root()}/{variant}. "
+            f"Run `python -m src.images --size {cache_size} --resample {resample}` first "
             "(and `python -m src.fetch_images` before that)."
         )
 
@@ -360,6 +364,7 @@ def evaluate(
             workers,
             cache_size,
             target,
+            resample,
         )
         breast_ids, pooled, breast_targets = pool_to_breast(test_items, probabilities)
         for metric, value in _score(breast_targets, pooled).items():
@@ -393,6 +398,15 @@ def main() -> None:
     )
     parser.add_argument("--input-size", type=int, default=images_module.INPUT_SIZE)
     parser.add_argument(
+        "--resample",
+        choices=sorted(images_module.RESAMPLE),
+        default=images_module.DEFAULT_RESAMPLE,
+        help=(
+            "which cache to train from, by the filter that built it. The default reproduces every "
+            "committed run; see src/resample_probe.py for why bicubic is worth confirming."
+        ),
+    )
+    parser.add_argument(
         "--cache-size",
         type=int,
         default=images_module.CACHE_SIZE,
@@ -414,8 +428,8 @@ def main() -> None:
     built = cohort_module.build(label_track=args.label_track, collections=("dense",))
     print(built.summary())
     print(
-        f"device: {device()} | cache {args.cache_size}px, "
-        f"{len(images_module.cached_basenames(args.cache_size))} images | "
+        f"device: {device()} | cache {args.cache_size}px {args.resample}, "
+        f"{len(images_module.cached_basenames(args.cache_size, args.resample))} images | "
         f"input {args.input_size}px"
     )
     print()
@@ -434,6 +448,7 @@ def main() -> None:
                 trainable_blocks=args.trainable_blocks,
                 input_size=args.input_size,
                 cache_size=args.cache_size,
+                resample=args.resample,
                 n_splits=args.splits,
                 repeats=args.repeats,
                 workers=args.workers,

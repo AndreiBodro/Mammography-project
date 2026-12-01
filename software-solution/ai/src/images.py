@@ -60,6 +60,38 @@ CACHE_SIZE = 1024
 #: triples the linear resolution of the tissue over the stage-2 setup at a tolerable CPU cost.
 INPUT_SIZE = 384
 
+#: Resampling filters for the downsample from the ~3300x4100 original to the cache.
+#:
+#: This matters for noise, not for sharpness. Going from 4100px to 1024px throws away three
+#: quarters of the linear resolution, and how the discarded detail is folded back in is the filter's
+#: choice. ``lanczos`` has a windowed-sinc kernel with negative lobes: it preserves the most
+#: high-frequency contrast, and the price is ringing -- a bright overshoot and a dark undershoot --
+#: at every strong edge, which in a mammogram means the skin line and the pectoral border. Grad-CAM
+#: overlays showed exactly those artefacts. ``bicubic`` has smaller negative lobes, ``bilinear``
+#: none, and ``box`` is a plain area average, which is the only one of the four that cannot
+#: introduce an overshoot at all. Quantised and compared in :mod:`src.resample_probe`.
+RESAMPLE = {
+    "lanczos": Image.Resampling.LANCZOS,
+    "bicubic": Image.Resampling.BICUBIC,
+    "bilinear": Image.Resampling.BILINEAR,
+    "box": Image.Resampling.BOX,
+}
+
+#: The filter the adopted pipeline uses. Kept as the default so the existing cache stays valid and
+#: every committed number reproduces bit-identically; an arm is selected explicitly.
+DEFAULT_RESAMPLE = "lanczos"
+
+#: Filters for the second resize, cache -> model input, done by torchvision on a PIL image.
+INPUT_RESAMPLE = {
+    "bilinear": transforms.InterpolationMode.BILINEAR,
+    "bicubic": transforms.InterpolationMode.BICUBIC,
+    "lanczos": transforms.InterpolationMode.LANCZOS,
+    "nearest": transforms.InterpolationMode.NEAREST,
+}
+
+#: What the adopted pipeline uses for cache -> input. Also the torchvision default.
+DEFAULT_INPUT_RESAMPLE = "bilinear"
+
 #: Percentiles for intensity windowing.
 WINDOW = (1.0, 99.0)
 
@@ -148,7 +180,9 @@ def side_from_basename(basename: str) -> str | None:
     return parts[3] if len(parts) > 3 and parts[3] in ("L", "R") else None
 
 
-def preprocess(path: Path, size: int = CACHE_SIZE) -> np.ndarray:
+def preprocess(
+    path: Path, size: int = CACHE_SIZE, resample: str = DEFAULT_RESAMPLE
+) -> np.ndarray:
     """The full pipeline: load, window, crop to tissue, standardise side, resize to a square.
 
     The aspect ratio is not preserved. That is deliberate and matches the stage-2 convention, so the
@@ -164,14 +198,30 @@ def preprocess(path: Path, size: int = CACHE_SIZE) -> np.ndarray:
     array = array[top:bottom, left:right]
     array = standardise_laterality(array, side=side_from_basename(Path(path).stem))
     as_image = Image.fromarray((array * 255).astype(np.uint8), mode="L")
-    return np.asarray(as_image.resize((size, size), Image.Resampling.LANCZOS))
+    return np.asarray(as_image.resize((size, size), RESAMPLE[resample]))
 
 
-def cache_path(basename: str, size: int = CACHE_SIZE) -> Path:
-    return cache_root() / f"{size}" / f"{basename}.png"
+def cache_variant(size: int, resample: str = DEFAULT_RESAMPLE) -> str:
+    """The cache subdirectory for one ``(size, filter)`` pair.
+
+    The default filter keeps the bare ``{size}`` name, so the 210 MB cache already on the cluster
+    stays valid and the committed runs reproduce from it unchanged. Only an arm gets a suffix.
+    """
+    return f"{size}" if resample == DEFAULT_RESAMPLE else f"{size}-{resample}"
 
 
-def build_cache(basenames: list[str], size: int = CACHE_SIZE, overwrite: bool = False) -> dict:
+def cache_path(
+    basename: str, size: int = CACHE_SIZE, resample: str = DEFAULT_RESAMPLE
+) -> Path:
+    return cache_root() / cache_variant(size, resample) / f"{basename}.png"
+
+
+def build_cache(
+    basenames: list[str],
+    size: int = CACHE_SIZE,
+    overwrite: bool = False,
+    resample: str = DEFAULT_RESAMPLE,
+) -> dict:
     """Preprocess the named images once and store them, so training does not redo this per epoch.
 
     Preprocessing a 3300x4100 PNG takes about a second; doing it inside the data loader would
@@ -180,7 +230,7 @@ def build_cache(basenames: list[str], size: int = CACHE_SIZE, overwrite: bool = 
     tally = {"written": 0, "skipped": 0, "missing": 0}
     for basename in basenames:
         source = png_dir() / f"{basename}.png"
-        target = cache_path(basename, size)
+        target = cache_path(basename, size, resample)
         if not source.exists():
             tally["missing"] += 1
             continue
@@ -188,12 +238,14 @@ def build_cache(basenames: list[str], size: int = CACHE_SIZE, overwrite: bool = 
             tally["skipped"] += 1
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(preprocess(source, size), mode="L").save(target, optimize=True)
+        Image.fromarray(preprocess(source, size, resample), mode="L").save(target, optimize=True)
         tally["written"] += 1
     return tally
 
 
-def build_transforms(train: bool, size: int = INPUT_SIZE) -> transforms.Compose:
+def build_transforms(
+    train: bool, size: int = INPUT_SIZE, input_resample: str = DEFAULT_INPUT_RESAMPLE
+) -> transforms.Compose:
     """Augmentation for training, a deterministic resize for evaluation.
 
     **No horizontal flip**, unlike the stage-2 DMID pipeline: :func:`standardise_laterality` has
@@ -201,14 +253,17 @@ def build_transforms(train: bool, size: int = INPUT_SIZE) -> transforms.Compose:
     and translation stay small because mammographic positioning is standardised, and the remaining
     augmentations are intensity jitter, which mimics real variation between acquisitions.
     """
+    interpolation = INPUT_RESAMPLE[input_resample]
     if train:
         steps: list = [
-            transforms.RandomResizedCrop(size, scale=(0.85, 1.0), ratio=(0.95, 1.05)),
+            transforms.RandomResizedCrop(
+                size, scale=(0.85, 1.0), ratio=(0.95, 1.05), interpolation=interpolation
+            ),
             transforms.RandomAffine(degrees=8, translate=(0.03, 0.03)),
             transforms.ColorJitter(brightness=0.12, contrast=0.12),
         ]
     else:
-        steps = [transforms.Resize((size, size))]
+        steps = [transforms.Resize((size, size), interpolation=interpolation)]
 
     # The pretrained backbones expect three channels; a mammogram has one.
     steps += [
@@ -242,6 +297,8 @@ class BreastImageDataset(Dataset):
         train: bool,
         size: int = INPUT_SIZE,
         cache_size: int = CACHE_SIZE,
+        resample: str = DEFAULT_RESAMPLE,
+        input_resample: str = DEFAULT_INPUT_RESAMPLE,
     ) -> None:
         if size > cache_size:
             # Upsampling a cached image back above the size it was cached at invents no detail, so a
@@ -254,15 +311,16 @@ class BreastImageDataset(Dataset):
                 f"(python -m src.images --size {size}), then pass --cache-size {size}."
             )
         self.items = items
-        self.transform = build_transforms(train, size)
+        self.transform = build_transforms(train, size, input_resample)
         self.cache_size = cache_size
+        self.resample = resample
 
     def __len__(self) -> int:
         return len(self.items)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, int]:
         item = self.items[index]
-        with Image.open(cache_path(item.basename, self.cache_size)) as image:
+        with Image.open(cache_path(item.basename, self.cache_size, self.resample)) as image:
             tensor = self.transform(image.convert("L"))
         target = item.record.adenopathy.target
         if target is None:
@@ -280,22 +338,24 @@ def breast_codes(items: list[ImageItem]) -> list[str]:
     return [item.record.breast_id for item in items]
 
 
-@lru_cache(maxsize=1)
-def cached_basenames(size: int = CACHE_SIZE) -> frozenset[str]:
+@lru_cache(maxsize=8)
+def cached_basenames(size: int = CACHE_SIZE, resample: str = DEFAULT_RESAMPLE) -> frozenset[str]:
     """Which images have already been preprocessed."""
-    directory = cache_root() / f"{size}"
+    directory = cache_root() / cache_variant(size, resample)
     if not directory.exists():
         return frozenset()
     return frozenset(path.stem for path in directory.glob("*.png"))
 
 
-def items_for(records: list[BreastRecord], size: int = CACHE_SIZE) -> list[ImageItem]:
+def items_for(
+    records: list[BreastRecord], size: int = CACHE_SIZE, resample: str = DEFAULT_RESAMPLE
+) -> list[ImageItem]:
     """Pair every cached image with its breast record.
 
     Only images that are actually on disk are returned, so a partial cache yields a smaller but
     valid dataset rather than failing at the first missing file during training.
     """
-    available = cached_basenames(size)
+    available = cached_basenames(size, resample)
     by_code = {r.breast_id.split("-", 1)[1]: r for r in records if r.collection == "dense"}
     items = []
     for basename in sorted(available):
@@ -314,6 +374,12 @@ def main() -> None:
     parser.add_argument("--size", type=int, default=CACHE_SIZE)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument(
+        "--resample",
+        choices=sorted(RESAMPLE),
+        default=DEFAULT_RESAMPLE,
+        help="filter for the downsample to the cache; non-default filters get their own directory",
+    )
+    parser.add_argument(
         "--cohort",
         action="store_true",
         help="only the adenopathy cohort's images rather than every downloaded mammogram",
@@ -329,8 +395,13 @@ def main() -> None:
     else:
         basenames = sorted(path.stem for path in png_dir().glob("*.png"))
 
-    print(f"preprocessing {len(basenames)} images at {args.size}px -> {cache_root() / str(args.size)}")
-    tally = build_cache(basenames, size=args.size, overwrite=args.overwrite)
+    destination = cache_root() / cache_variant(args.size, args.resample)
+    print(
+        f"preprocessing {len(basenames)} images at {args.size}px, {args.resample} -> {destination}"
+    )
+    tally = build_cache(
+        basenames, size=args.size, overwrite=args.overwrite, resample=args.resample
+    )
     print(f"cache: {tally}")
 
 

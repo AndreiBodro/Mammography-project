@@ -73,6 +73,8 @@ def extract(
     batch_size: int,
     backbone: str = "resnet50",
     workers: int = 2,
+    resample: str = images_module.DEFAULT_RESAMPLE,
+    input_resample: str = images_module.DEFAULT_INPUT_RESAMPLE,
 ) -> tuple[dict[str, np.ndarray], tuple[int, int]]:
     """Every pooling of the same feature map, plus the map's spatial shape.
 
@@ -82,7 +84,14 @@ def extract(
     target = device()
     model = trunk(backbone).to(target).eval()
     loader = DataLoader(
-        images_module.BreastImageDataset(items, train=False, size=size, cache_size=cache_size),
+        images_module.BreastImageDataset(
+            items,
+            train=False,
+            size=size,
+            cache_size=cache_size,
+            resample=resample,
+            input_resample=input_resample,
+        ),
         batch_size=batch_size,
         shuffle=False,
         num_workers=workers,
