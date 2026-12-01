@@ -33,8 +33,16 @@ scikit-learn==1.9.1
 # (rankdata, wilcoxon), so it is declared rather than relied on transitively.
 scipy==1.17.1
 
-# Pretrained backbones for the image models and the stage-2 ViT.
+# Pretrained backbones for the image models and the stage-2 ViT. Also the DINOv2 and Romanian
+# text encoders compared in src/embeddings.py, which pull from the Hugging Face hub: set HF_HOME
+# to an absolute path first, because an empty XDG_CACHE_HOME makes the default cache relative and
+# the weights land wherever the run started.
 transformers==5.20.2
+
+# Figures. src/figures.py renders every plot in the report from the committed artifacts, and
+# src/gradcam.py deliberately does NOT use it: its overlays are hand-rolled numpy and PIL so that
+# the saliency code runs on a node without this installed.
+matplotlib==3.11.2
 
 # Per-file dataset fetching; not needed if the data is already on the node.
 kagglehub==1.0.3

@@ -84,6 +84,11 @@ def artifact_dir() -> Path:
     return _from_env("MIRPR_ARTIFACT_DIR", _AI_ROOT / "artifacts")
 
 
+def figure_dir() -> Path:
+    """Rendered figures for the report. Committed: they hold metrics, never patient pixels."""
+    return _from_env("MIRPR_FIGURE_DIR", _AI_ROOT.parent.parent / "documentation" / "figures")
+
+
 def describe() -> str:
     """Every resolved path and whether it exists. Run this first on a new machine."""
     entries = {
@@ -96,6 +101,7 @@ def describe() -> str:
         "rabmc_metadata": rabmc_metadata(),
         "cache_dir": cache_dir(),
         "artifact_dir": artifact_dir(),
+        "figure_dir": figure_dir(),
     }
     lines = []
     for name, path in entries.items():
