@@ -29,8 +29,11 @@ from src.schema import (
     POSITIVE,
     SOURCE_STRUCTURED,
     UNKNOWN,
+    WORST_IS_MAX,
     Adenopathy,
     BreastRecord,
+    Lesion,
+    Pathology,
     Reports,
     parse_code,
 )
@@ -117,6 +120,98 @@ def _label(rows: list[dict[str, str]]) -> Adenopathy:
     )
 
 
+def _lesion(rows: list[dict[str, str]]) -> Lesion:
+    """The breast's coded mass description, gathered over its lesion rows.
+
+    Values are de-duplicated and sorted so a breast's descriptor set does not depend on the order
+    its lesions happen to appear in the sheet. ``Mass_Associated features`` is excluded by
+    construction: it is the label. See :class:`src.schema.Lesion`.
+    """
+
+    def gathered(column: str) -> tuple[str, ...]:
+        values = {(row.get(column) or "").strip() for row in rows}
+        return tuple(sorted(value for value in values if value))
+
+    return Lesion(
+        localisations=gathered("Mass_Localization"),
+        shapes=gathered("Mass_Shape"),
+        margins=gathered("Mass_Margin"),
+    )
+
+
+#: Nottingham scores, each an integer 1 to 3 where 3 is the unfavourable end.
+PATHOLOGY_ORDINAL = {
+    "grade": "Nottingham classification_grade",
+    "tubule_formation": "Nottingham classification_tubule formation",
+    "nuclear_polymorphism": "Nottingham classification_nuclear polymorphism",
+    "mitotic_count": "Nottingham classification_mitotic count",
+}
+
+#: Percentages, 0 to 100. ``ki67`` and ``cellularity`` are worse when higher; ``er_value``,
+#: ``pr_value`` and ``tils`` are not, which is why :data:`src.schema.AVERAGED` exists.
+PATHOLOGY_PERCENT = {
+    "er_value": "Hormone receptors_ER_Value",
+    "pr_value": "Hormone receptors_PR_Value",
+    "ki67": "Hormone receptors_Ki67",
+    "tils": "TILS",
+    "cellularity": "Tumor cellularity",
+}
+
+#: Categorical columns, kept as the de-duplicated set over the breast's lesion rows.
+PATHOLOGY_CATEGORICAL = {
+    "er_present": "Hormone receptors_ER_Present",
+    "pr_present": "Hormone receptors_PR_Present",
+    "her2": "Hormone receptors_HER2",
+    "e_cadherin": "Hormone receptors_E-cadherin",
+    "invasiveness": "Invasiveness",
+    "cancer_types": "Cancer type",
+    "diagnoses": "Histopathologic diagnosis",
+}
+
+
+def _number(raw: str | None) -> float | None:
+    """A percentage or score as a float, tolerating a stray ``%`` or a decimal comma."""
+    cleaned = (raw or "").strip().rstrip("%").replace(",", ".").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _pathology(rows: list[dict[str, str]]) -> Pathology:
+    """The breast's biopsy histopathology, gathered over its lesion rows.
+
+    Aggregation follows :data:`src.schema.WORST_IS_MAX` and :data:`src.schema.AVERAGED`: a field
+    with a severity direction takes the worst value present, and a percentage without one takes the
+    mean. 13 of the 114 cohort breasts have lesion rows that differ on at least one of these
+    columns, so the rule is load-bearing rather than cosmetic.
+
+    A column blank on every row of a breast stays ``None`` or ``()``. It is **not** imputed here:
+    the modelling code carries missingness as its own indicator, because a biopsy that was never
+    graded is a different case from an average-grade one.
+    """
+    values: dict[str, object] = {}
+
+    for field_name, column in PATHOLOGY_ORDINAL.items():
+        scores = [s for s in (_integer(row.get(column)) for row in rows) if s is not None]
+        values[field_name] = max(scores) if scores else None
+
+    for field_name, column in PATHOLOGY_PERCENT.items():
+        numbers = [n for n in (_number(row.get(column)) for row in rows) if n is not None]
+        if not numbers:
+            values[field_name] = None
+        elif field_name in WORST_IS_MAX:
+            values[field_name] = max(numbers)
+        else:
+            values[field_name] = sum(numbers) / len(numbers)
+
+    for field_name, column in PATHOLOGY_CATEGORICAL.items():
+        present = {(row.get(column) or "").strip().lower() for row in rows}
+        values[field_name] = tuple(sorted(value for value in present if value))
+
+    return Pathology(**values)  # type: ignore[arg-type]
+
+
 def load(path: Path | None = None) -> tuple[list[BreastRecord], LoadReport]:
     """Read ``metadata.csv`` and collapse its lesion rows to one record per breast."""
     path = path or default_path()
@@ -157,6 +252,8 @@ def load(path: Path | None = None) -> tuple[list[BreastRecord], LoadReport]:
                 composition=(first.get("Breast composition") or "").strip(),
                 mass_present=True if any(mass) else (False if any(m is False for m in mass) else None),
                 lesion_rows=len(group),
+                lesion=_lesion(group),
+                pathology=_pathology(group),
             )
         )
 
