@@ -11,10 +11,14 @@
 | File | What it is |
 | ---- | ---------- |
 | [`adenopathy-research.md`](adenopathy-research.md) | Literature and method review for the axillary-adenopathy task: clinical mechanism, comparable prior work, model shortlist (image / MIL / text / tabular / fusion), the label-leakage audit, and the four design decisions it settled. Written while RDBMC data access is pending. |
-| [`DEMO.md`](DEMO.md) | Step-by-step script for demoing the above to the teacher. ~12 minutes, needs no data or GPU. Includes a live leakage/negation example and the questions to expect. |
-| [`stage3-plan.md`](stage3-plan.md) | Patient-level split fix and qualitative error examples for the earlier DMID pipeline. Proposed, not implemented. |
-| [`report.md`](report.md) | Draft technical report. |
-| [`cluster-handoff.md`](cluster-handoff.md) | Orientation for a session continuing this work on the UBB GPU cluster: state of play, environment setup, prioritised next steps, and the nine data traps found so far. |
+| [`DEMO.md`](DEMO.md) | Step-by-step script for demoing the above to the teacher. ~12 minutes, needs no data or GPU. Includes a live leakage/negation example and the questions to expect. **Stale: written before stage 3 produced any result.** |
+| [`stage3-plan.md`](stage3-plan.md) | Patient-level split fix and qualitative error examples for the earlier DMID pipeline. The split fix is implemented. |
+| [`report.md`](report.md) | The technical report. §5 is the stage-3 and stage-4 account: cohort, splitting protocol, both branches, the fusion result and the limitations. |
+| [`stage4-improvements.md`](stage4-improvements.md) | The stage-4 deliverable. Every improvement attempted, adopted or refused, with the paired test behind each verdict; the three-criteria analysis (performance, size and speed, explainability); the model chosen for stage 5; worked correct and incorrect predictions; and the comparison with stage 3. |
+| [`presentation-followup.md`](presentation-followup.md) | What the stage-4 presentation asked for and what measuring it returned: bicubic resampling and a ringing measurement, DINOv2 and three Romanian text encoders against the incumbents, feature-level fusion, whether the image branch looks at the tumour, and the figures. |
+| [`stage5-improvements.md`](stage5-improvements.md) | The stage-5 deliverable for the modelling clause of the brief. The audit of what the pipeline reads against what the collection publishes, the biopsy-histopathology branch measured in full, and the ranked queue of what remains with the cost of each. |
+| [`figures/`](figures/) | Every figure in the report, rendered from the committed artifacts by `python -m src.figures`. Metrics only; patient images are never committed. |
+| [`cluster-handoff.md`](cluster-handoff.md) | Orientation for a session continuing this work on the UBB GPU cluster: the delivered result, environment setup, the step-by-step record of what was run, and the thirteen traps found the hard way. |
 
 ## Project pivot — 2026-11-08
 

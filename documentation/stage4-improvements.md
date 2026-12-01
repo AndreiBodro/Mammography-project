@@ -631,7 +631,7 @@ an ill-defined margin, which is a genuine correlate of nodal spread. Much of it 
 `orei`, `aprox`, `cse`, `dreptul` and `stang` are dictation and templating habits, clock-face position
 notation and laterality tokens, with no causal relation to nodal status; `suspecte` pointing toward
 *absent* is the opposite of what the word means. What the weights show is a model keying substantially
-on **how a particular reader writes**, which is exactly the limitation report §5.7 states on other
+on **how a particular reader writes**, which is exactly the limitation report §5.8 states on other
 grounds: the report was written by the radiologist who also set the label, so the text branch measures
 how much of an expert's assessment survives in their prose. Transparency here is what makes that
 diagnosable, and it is the strongest argument for the criterion.
@@ -659,7 +659,7 @@ positive/negative decision at a 0.5 threshold.
 
 ### 6.5 Grad-CAM on the image branch
 
-Built to test a claim rather than to produce pictures. Report §5.7 argues the branch partly infers
+Built to test a claim rather than to produce pictures. Report §5.8 argues the branch partly infers
 nodal status from the primary tumour, because a standard view often does not contain the axilla.
 
 **Grad-CAM is exact for this architecture.** With a linear head on globally average-pooled features
@@ -683,7 +683,7 @@ the upper-left corner:
 
 Mass concentrates there well above uniform, and positives significantly more than negatives
 (Mann-Whitney **p = 0.014**). MLO views, where the axilla can appear, concentrate more than CC views,
-where it cannot. That complicates §5.7 rather than confirming it: what distinguishes the branch's
+where it cannot. That complicates §5.8 rather than confirming it: what distinguishes the branch's
 positives is partly attention to the region where nodes would be.
 
 Three limits keep this hedged. **The map is not robust to the head**: a frozen-feature probe on
@@ -821,7 +821,7 @@ there is no cheap further gain to be had by rebuilding the cache larger. What re
    is; with even coarse annotations on the MLO views, "does the branch attend to the nodes" becomes
    answerable rather than suggestive. This is annotation work, not modelling.
 3. **Feature-level fusion**, concatenating both branches' representations reduced to roughly 10 to 20
-   dimensions each, which is where §5.7's dimensionality-reduction question becomes live. The probe
+   dimensions each, which is where §5.8's dimensionality-reduction question becomes live. The probe
    result makes this more attractive than it was: the image side's frozen features already support a
    better classifier than the trained head, so working with the features directly rather than with
    the head's probabilities is a reasonable direction.

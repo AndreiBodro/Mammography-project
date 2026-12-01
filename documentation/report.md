@@ -506,7 +506,7 @@ Three consequences follow, and each is a design constraint rather than a prefere
 - **The cohort is malignant breasts only.** The question does not arise otherwise, and including
   benign and normal breasts makes "has a tumour at all" an easy shortcut to the answer.
 - **Binary, no segmentation.** We predict whether, not where. The mammogram frequently does not
-  even contain the axilla, which is the honest reason to expect a modest ceiling (§5.7).
+  even contain the axilla, which is the honest reason to expect a modest ceiling (§5.8).
 
 ### 5.2 Dataset and cohort
 
@@ -575,7 +575,7 @@ label looks like. We quote the scrubbed row.
 Six settings were chosen once and never searched: `sublinear_tf`, `min_df`, `max_df`, the n-gram
 range, the stop-word list and `C`. Since this is the *stronger* branch, it was the obvious place to
 look for a better headline. Searching it on the 25 folds we report would be the selection problem
-§5.7 admits, so the search was run two ways, and the distance between them turned out to be the
+§5.8 admits, so the search was run two ways, and the distance between them turned out to be the
 useful result.
 
 **Nested** is the honest estimate: inside each outer training split a patient-grouped inner
@@ -606,7 +606,7 @@ accent stripping scored 0.658, so those three are worth 0.035 PR-AUC between the
 
 **The by-product is the more valuable number.** Flat best minus nested is **+0.023 PR-AUC**, which is
 what one round of selection on these folds buys you for free. It is an upper bound for a large grid
-rather than a per-choice figure, but it is the first direct measurement of a bias §5.7 could
+rather than a per-choice figure, but it is the first direct measurement of a bias §5.8 could
 previously only argue about — and it is the same size as the 0.021 difference §5.6 declined to claim
 between the adopted pipeline and the calibrated one. A difference that small is the size of the
 artefact a single tuning pass introduces, which is the strongest argument available for having left
@@ -818,7 +818,7 @@ what happens when the branch is swapped.
 
 #### Where the branch looks, and whether it is the axilla
 
-This closes the explainability criterion, and it was built to test §5.7's claim rather than to
+This closes the explainability criterion, and it was built to test §5.8's claim rather than to
 produce pictures. That claim is that the branch partly infers nodal status from the *primary tumour*,
 because a standard view often does not contain the axilla. Saliency can speak to it.
 
@@ -845,7 +845,7 @@ frame, is the upper-left corner. Measuring the share of CAM mass there:
 
 The branch does concentrate on that corner, well above uniform, and **positives significantly more
 than negatives (Mann-Whitney p = 0.014)**. MLO views, where the axilla can appear, concentrate there
-more than CC views, where it essentially cannot. Taken at face value this *complicates* §5.7: the
+more than CC views, where it essentially cannot. Taken at face value this *complicates* §5.8: the
 branch is not simply reading the primary tumour, and what separates its positives from its negatives
 is partly attention to the region where nodes would be.
 
@@ -872,6 +872,67 @@ prevalence (37.7% against 18.5%).
 
 A small data note the project had not recorded: the 142 images are **114 MLO, 27 CC and one
 tangential (TAN)** view, not two view types as assumed.
+
+#### Does it look at the tumour? Two further measurements
+
+The stage-4 presentation put the question the other way round. A clinician judges nodal risk from
+the primary tumour and the written report, so a branch that only ever stared at the upper-left
+corner would be reaching the right answer by the wrong route. Two measurements were added to test
+that, and they are reported here because the first one changes how the table above should be read.
+
+**A tissue control, which the quadrant numbers above lack.** An MLO view is not symmetric top to
+bottom: the pectoral muscle and the bulk of the breast sit high in the frame and the tissue tapers
+towards the inframammary fold. A saliency map that merely followed tissue would therefore already
+concentrate upward, and the raw share would prove nothing. Computing the same upper-versus-lower
+contrast on the thresholded tissue mask gives the baseline:
+
+| MLO images | CAM upper share | Tissue upper share | Excess |
+| ---------- | --------------- | ------------------ | ------ |
+| all 114 | 0.678 | 0.540 | **+0.138** |
+| positives (43) | 0.637 | 0.522 | +0.114 |
+| negatives (71) | 0.703 | 0.551 | +0.152 |
+
+The branch sits **+0.138 above the tissue it is looking at, on 99 of 114 MLO images, Wilcoxon
+p = 3.2e-15**. The upward concentration is not an artefact of where the tissue is.
+
+**It does not follow the annotated tumour.** RDBMC codes `Mass_Localization` per lesion. Only the
+vertical component of a quadrant code projects into an oblique view, since inner and outer are not
+separable in a single projection, so each breast is labelled upper or lower conservatively: upper
+only if none of its lesions sits low. That gives 75 upper and 14 lower MLO images, with prevalence
+flat across the two groups (38.7% against 42.9%), so the annotation is not a disguised label. Both
+regions exclude the chest-wall third, so a map piled onto the axilla cannot drive the comparison.
+
+| MLO images | n | CAM upper share |
+| ---------- | - | --------------- |
+| tumour coded upper | 75 | 0.686 |
+| tumour coded lower | 14 | 0.655 |
+
+Mann-Whitney **p = 0.51**. The two groups are indistinguishable, and they differ by 0.031 on a
+scale where the branch's own deviation from tissue is 0.138. This test is underpowered: 14
+lower-coded images can reveal a large effect and not a subtle one, so it is weak evidence rather
+than a refutation. Taken with the two rows above, the reading is that the branch attends the upper
+and chest-wall region of the frame, more than tissue explains, independently of where the tumour
+actually is.
+
+**Supplying the tumour directly does not help.** If the tumour is where the answer should be, the
+coded description is the cheapest way to hand it over: BI-RADS, breast composition, mass shape,
+margin and quadrant, plus age. All are mammographic descriptions recorded before any nodal
+specimen existed, and `Mass_Associated features`, which is the label, is excluded at the loader.
+One borderline case is recorded rather than hidden: a single cohort breast has its mass localised
+to the `axilla`, and it is a negative.
+
+| Branch | PR-AUC | vs text alone | Folds better | p |
+| ------ | ------ | ------------- | ------------ | - |
+| coded tumour description alone | 0.476 | | | |
+| text + coded tumour | 0.576 | -0.117 | 7/25 | 0.0007 |
+| text + image (adopted) | 0.768 | +0.076 | 23/25 | < 0.001 |
+| text + image + coded tumour | 0.639 | -0.053 | 9/25 | 0.059 |
+
+On its own the branch reaches ROC-AUC 0.551 against the calibrated null of 0.513, and adding it to
+the adopted pipeline costs 0.117 PR-AUC. It is rejected. The useful part is what that implies: the
+structured description of the tumour carries almost no nodal signal in this cohort, so whatever the
+text branch is reading is not recoverable from the coded fields describing the same examination.
+`python -m src.tabular_baseline --fusion` reproduces the table.
 
 Overlays are written to a directory of the caller's choosing and are **not committed**, because they
 are patient images; regenerate with `python -m src.gradcam --render <dir>`.
@@ -1008,7 +1069,103 @@ larger cohort it is the one to test first. Reproduce with
 `python -m src.probe_calibration`.
 
 
-### 5.7 Limitations
+### 5.7 Responding to the stage-4 presentation, and the branch it opened
+
+Four observations came out of presenting the above. The saliency ones are answered in §5.5; the
+two that concern how the inputs are represented are recorded here. The full account, including the
+ringing measurement and the figures, is `documentation/presentation-followup.md`.
+
+**Bicubic resampling: measurable at the pixel level, invisible to the trained branch.** The
+pipeline resizes twice, the original to a 1024px cache and the cache to the 768px input, and the
+first used LANCZOS. A windowed-sinc kernel rings at strong edges, which here means the skin line
+and the pectoral border. Ringing is measurable without a model, since an area average is bounded
+by the values it averages: LANCZOS puts **3.54%** of pixels outside the local range of a
+box-downsampled reference, bicubic **1.78%**, box **0.00%** by construction. The frozen probe
+prefers bicubic by **+0.0105 PR-AUC (17/25, p = 0.0088)**. The trained branch, run with the
+adopted configuration and only the cache changed, does not: **-0.0022 PR-AUC, 9/25, p = 0.94**.
+LANCZOS is kept, because the two are indistinguishable for the deployed branch. The most likely
+explanation is that 30 epochs of `RandomResizedCrop` and intensity jitter resample the image again
+and overwrite the difference, which would mean the suggestion was sound and the pipeline had
+already absorbed the problem. It is also a caution about this report's own method: the frozen probe
+has been used throughout as a cheap screen, and here it moved where the trained branch did not.
+
+**Neural embeddings lose to both incumbents.** Each was tested as a drop-in frozen feature matrix
+under the same probe and the same folds.
+
+| Representation | PR-AUC | vs incumbent | Folds better | p |
+| -------------- | ------ | ------------ | ------------ | - |
+| **TF-IDF (adopted)** | **0.700** | | | |
+| multilingual E5 base | 0.637 | -0.064 | 7/25 | 0.0067 |
+| Romanian BERT | 0.613 | -0.088 | 4/25 | 0.0002 |
+| multilingual MiniLM | 0.611 | -0.089 | 3/25 | < 0.0001 |
+| **ImageNet ResNet-50 (adopted)** | **0.670** | | | |
+| DINOv2 base | 0.617 | -0.053 | 8/25 | 0.055 |
+
+The reports are a median of 39 words and their discriminative content is specific lexical tokens
+and measurements, which TF-IDF represents directly and a mean-pooled sentence vector averages away;
+114 breasts is also too few to fit over 768 dense dimensions when 429 sparse ones are available.
+DINOv2 ran at 756px rather than 768, because its patch is 14px and 768 is not a whole number of
+patches; that is 1.6% smaller than the adopted branch, far below the resolution effects measured in
+§5.5.
+
+**Feature-level fusion, which §6.5 of the research review recommended, matches late fusion rather
+than beating it.** Concatenating the 2048-d image embedding with the TF-IDF matrix, with the
+vectoriser refitted inside every training split, reaches **0.777 PR-AUC** against the adopted
+0.768: **+0.0086, better on 13 of 25 folds, p = 0.87**. The reference study's advantage does not
+reproduce at this sample size. Late fusion is kept because it fits nothing and needs no joint
+feature matrix at inference. One number from that experiment is worth carrying into §5.8: fitting
+the vectoriser on all 114 breasts rather than inside each fold is worth **+0.010 PR-AUC** with no
+label leak at all, which is the same magnitude as the effects this stage spends its folds trying to
+resolve.
+
+#### The pathologist's description of the tumour, which nobody had read
+
+The presentation's third observation was that the model should be reading the tumour and the
+doctor's notes. §5.5 answered the saliency half of it and the coded mammographic fields answered
+the other half by losing 0.117 PR-AUC. Both of those read the **radiologist's** account of the
+tumour. RDBMC also publishes the **pathologist's**, in 49 columns of which this project had opened
+about fifteen: Nottingham grade and its three components, ER and PR expression, HER2, Ki-67,
+E-cadherin, tumour-infiltrating lymphocytes, cellularity, invasiveness and histological type. These
+are the inputs of the published sentinel-node nomograms, so they ask this report's question from
+pathology instead of from pixels.
+
+Admissibility turns on timing rather than on content, and the argument is worth stating because the
+naive reading is that it fails. The label is an *imaging* feature recorded at the mammogram, and a
+biopsy happens afterwards. But cohort membership requires biopsy-confirmed malignancy, so the
+biopsy has already happened for every breast the model is ever asked about, and the decision this
+supports, sentinel-node biopsy against axillary dissection, is taken at exactly that point. Grade is
+not adenopathy, the one `metastasis`-coded breast is a negative, and RDBMC's `Biopsy` column is a
+boolean rather than a narrative, so the text branch has never seen any of this. What the sheet does
+not settle is whether these values come from the core biopsy or the resection specimen; that is a
+question for the collection's authors and is recorded as the one open caveat.
+
+Three arms were run, because 41 features on about 91 training breasts is its own confound:
+
+| Arm | Features | ROC-AUC | PR-AUC | Fused with text | vs text | p |
+| --- | -------- | ------- | ------ | --------------- | ------- | - |
+| `grade_only` | 2 | **0.677 ± 0.105** | 0.567 | **0.749** | +0.057, 18/25 | **0.039** |
+| `nomogram` | 10 | 0.604 ± 0.131 | 0.586 | 0.688 | -0.004, 13/25 | 0.833 |
+| `full` | 41 | 0.581 ± 0.108 | 0.540 | 0.626 | -0.067, 10/25 | 0.080 |
+
+Nottingham grade runs 28.1% positive at grade 1, 46.2% at grade 2 and **78.6%** at grade 3, which is
+a far cleaner gradient than any mammographic field produced. The signal is the grade itself and not
+its missingness: grade alone scores 0.673 while the missing-value indicator alone scores 0.538,
+inside the calibrated null band.
+
+Added to the adopted fusion, the three-way reaches **0.779 PR-AUC**, the highest figure in this
+report, on 17 of 25 folds at **p = 0.41**. It is therefore recorded and not claimed, on the same
+grounds as the 0.789 calibrated-probe result in §5.6. The `nomogram` and `full` arms are refused,
+the latter at p < 0.0001.
+
+**The comparison worth carrying forward is not the gain.** Used the same way, as a second branch
+beside the same text branch on the same folds, the image branch beats two columns copied off a
+spreadsheet by **+0.019 PR-AUC on 12 of 25 folds, p = 0.44**. A frozen ResNet-50 over 142
+mammograms is statistically indistinguishable here from `Nottingham grade` and a missingness flag,
+at a cost of roughly 45 minutes of GPU time per run against none at all.
+`documentation/stage5-improvements.md` is the full account and
+`documentation/figures/pathology.png` the figure.
+
+### 5.8 Limitations
 
 Stated as plainly as §4.7, and the first two are structural rather than fixable by better
 modelling:
@@ -1017,12 +1174,18 @@ modelling:
   breast; the axillary nodes are at the edge of the field or outside it. The image branch is
   therefore partly being asked to infer nodal status from the *primary tumour's* appearance — a real
   signal, since size and spiculation correlate with nodal spread, but an indirect one. It is a
-  property of the data, not of the backbone. Two results complicate any claim that this *fully*
+  property of the data, not of the backbone. Several results complicate any claim that this *fully*
   explains the ceiling. If the branch were limited only by the axilla being absent from the frame,
-  sharpening the frame should not have helped as much as it did. And the saliency analysis in §5.5
+  sharpening the frame should not have helped as much as it did. The saliency analysis in §5.5
   finds CAM mass concentrated on the upper-left corner, where the axilla would be, significantly
   more for positives than negatives (p = 0.014) — though that map is only weakly robust to which
-  linear head produces it, so it qualifies the claim rather than overturning it.
+  linear head produces it, so it qualifies the claim rather than overturning it. Against a tissue
+  control the branch also sits +0.138 higher in the frame than the tissue it is looking at, on 99
+  of 114 MLO images, and its attention is unrelated to the annotated tumour quadrant (p = 0.51).
+  So the branch is not quietly reading the primary tumour instead, which is the reading this
+  paragraph originally assumed. The complementary test points the same way: handed the coded
+  description of that tumour as an explicit third branch, the pipeline gets **worse** by 0.117
+  PR-AUC, so the tumour's recorded appearance is not where the missing signal is either.
 - **114 breasts, 43 positive.** One breast is worth roughly 0.9 percentage points, so every interval
   quoted here is wide. The 5 × 5 repeated protocol and the calibrated null are what make modest
   differences interpretable at all, and they are the reason this report quotes paired tests rather
@@ -1057,6 +1220,15 @@ modelling:
   are indistinguishable here (§5.6). We quote the lower number because the margin is unresolvable,
   not because we think it is the better pipeline. This is the clearest case in the project of the
   cohort size, not the modelling, setting the limit on what can be concluded.
+- **Nothing here shows the imaging branch earning its cost.** It contributes +0.076 PR-AUC over
+  text on 23 of 25 folds and that result stands. But a two-column branch built from `Nottingham
+  grade` and a missingness flag, at no compute cost, is indistinguishable from it as a second
+  branch beside the same text branch (+0.019 in the image branch's favour, 12 of 25 folds,
+  p = 0.44, §5.7). So the pipeline's most expensive component is the one whose necessity is least
+  demonstrated, and a reader is entitled to ask whether the mammogram is doing anything a
+  pathology report could not. We cannot answer that here: the cohort cannot separate the two, and
+  separating them is the clearest thing a larger cohort would buy.
+
 - **Still binary, still no localisation.** As at stage 2, the model predicts whether, not where.
 
 ---

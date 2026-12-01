@@ -125,6 +125,15 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `image_baseline.py` | pretrained CNN backbones |
 | `feature_probe.py` | scikit-learn probe on frozen features — the image branch's control |
 | `fusion.py` | late fusion of the two branches, on the folds both of them used |
+| `pooling_probe.py` | how the feature map is reduced, and the probe as a drop-in branch |
+| `probe_calibration.py` | Platt and isotonic scaling of the probe, fitted inside the training split |
+| `text_tuning.py` | nested and flat search of the text branch, and the selection bias it measures |
+| `gradcam.py` | where the branch looks: the axilla, the tissue control, the tumour test |
+| `tabular_baseline.py` | the coded tumour description (BI-RADS, shape, margin, quadrant) as a branch |
+| `pathology_baseline.py` | the biopsy histopathology (Nottingham grade, receptors, HER2, Ki-67) as a branch |
+| `resample_probe.py` | resampling filters, their ringing and whether the classifier notices |
+| `embeddings.py` | DINOv2 and Romanian text encoders against the incumbent representations |
+| `figures.py` | every figure in the report, rendered from the committed artifacts |
 
 ## Reproducing
 

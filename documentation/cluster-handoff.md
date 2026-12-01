@@ -1,13 +1,26 @@
 # Handoff — MIRPR breast-cancer project, continuing on the UBB cluster
 
-**Written:** 2026-11-22 · **Revised:** 2026-11-22, after the first working session on the cluster
+**Written:** 2026-11-22 · **Revised:** 2026-11-29, after stage 4 closed
 · **For:** a Claude Code session on the UBB GPU cluster
 · **Repo:** `LauraDiosan-CS/mirpr-2026-2027-mirpr-group-2`
-**Branch:** `feat/stage3-adenopathy-data` (9 commits, pushed — `git pull` gets everything)
+**Branch:** `feat/stage3-adenopathy-data` (35 commits ahead of `main`, pushed at `0c34df9` —
+`git pull` gets everything)
 
-> **What the revision changed.** The first version of this document assumed "the full RDBMC dataset
+> **Where this stands: stages 3 and 4 are finished, and every graded criterion is met.** Modelling is
+> done rather than paused. There is no queued experiment. The cheap ideas that were still open a week
+> ago have all been tried, and the three modelling ones came back negative. What is left is stage 5,
+> integrating the chosen model into the application, plus two tasks that are not modelling at all:
+> the adipose licence and axilla annotations. Read §2 for the result and §4's "Start here" for the
+> only live task.
+>
+> **What the 2026-11-29 revision changed.** §2, §4's framing and §9 were rewritten, because they
+> still read as though the image branch were unbuilt and steps 1 to 4 lay ahead. The step records
+> inside §4 are kept as they were: they hold the commands, the artifact paths and the reasoning a
+> re-run needs. §3, §5, §6 and §7 are unchanged.
+>
+> **What the earlier 2026-11-22 revision changed.** The first version assumed "the full RDBMC dataset
 > unzipped locally". That was wrong: the dataset in the home directory is the **adipose (RABMC)**
-> collection, and no loader in the repo parses its `metadata.csv`. §3 and §7 are rewritten
+> collection, and no loader in the repo parses its `metadata.csv`. §3 and §7 were rewritten
 > accordingly and §4's step 1 no longer assumes data that was not there. The dense collection has
 > since been fetched properly and everything in §3's checklist now passes.
 
@@ -19,6 +32,8 @@ Do not re-derive any of this; it is all written down.
 
 | Path | Why |
 | ---- | --- |
+| `documentation/stage4-improvements.md` | **the stage-4 deliverable** — every improvement tried and why each was adopted or refused, the three-criteria analysis, the model chosen for stage 5, worked right/wrong examples |
+| `documentation/report.md` §5 | the graded write-up of stages 3 and 4 |
 | `software-solution/ai/README.md` (stage-3 section) | data model, cluster workflow, results table |
 | `documentation/adenopathy-research.md` | the task, clinical mechanism, prior work, §4 leakage audit, §7 design decisions |
 | `documentation/stage3-plan.md` | the patient-level split defect and its fix (now implemented) |
@@ -42,7 +57,59 @@ radiologist. The old DMID pipeline still exists in `src/data.py`, `src/train.py`
 
 ## 2. State of play
 
-### Measured (text only, 5×5 repeated patient-grouped CV, nodal sentences scrubbed)
+### The delivered result
+
+Breast level, 5×5 repeated `StratifiedGroupKFold` grouped on the namespaced patient id, so 25
+evaluations. Dense collection only: 114 breasts, 110 patients, 43 positive, 37.7% prevalence.
+
+| Branch | ROC-AUC | PR-AUC |
+| ------ | ------- | ------ |
+| text, TF-IDF + logistic regression, nodal sentences scrubbed | 0.801 ± 0.085 | 0.693 ± 0.113 |
+| image, ResNet-50 linear probe, 30 epochs, 768px | 0.645 ± 0.109 | 0.605 ± 0.119 |
+| **fusion, `mean` — adopted, and the model carried into stage 5** | **0.829 ± 0.068** | **0.768 ± 0.082** |
+
+**This is the answer to the research question, and it is positive.** Fusion beats text alone by
+**+0.076 PR-AUC on 23 of 25 folds (p < 0.001)**, even though the image branch on its own scores 0.087
+PR-AUC *worse* than text. The calibrated null is **0.513 ± 0.087**, not 0.5.
+
+The adopted pipeline end to end: percentile-window the mammogram, crop to tissue, standardise
+laterality chest-wall-left, LANCZOS down to a 1024px cache, bilinear to 768px, feed an ImageNet
+ResNet-50 with every block frozen, train a linear head for 30 epochs, mean-pool the image scores to
+the breast; separately vectorise the Romanian reports with TF-IDF and classify with logistic
+regression; average the two probabilities. Nothing in that chain is fitted on a test fold.
+
+### What stage 4 changed, and what it refused
+
+Two changes were adopted. The **BatchNorm fix** (trap §5.10) is the one that matters — it moved the
+image branch from below chance to a real signal. **384 → 768px** is the largest single gain of the
+stage, +0.055 PR-AUC (p = 0.010).
+
+Five candidate changes were refused, each on a paired Wilcoxon over the shared folds rather than a
+difference of means:
+
+| Candidate | Paired result | Verdict |
+| --------- | ------------- | ------- |
+| 1536px input | −0.073 PR-AUC, worse on 22/25 (p = 0.0001) | rejected |
+| max pooling instead of average | −0.059 at 1536px (p = 0.0002), −0.055 at 768px (p = 0.005) | rejected |
+| frozen probe as the fused branch | −0.005 (p = 0.63), though the branch alone is +0.065 better | not adopted |
+| Platt-calibrated probe fusion | +0.021 (p = 0.35) | measured, not claimed |
+| 288-config search of the text branch | −0.008 nested (p = 0.26) | rejected |
+| bicubic cache instead of LANCZOS | probe +0.0105 (p = 0.0088), **trained head −0.002 (p = 0.94)** | rejected |
+| DINOv2 instead of ImageNet ResNet-50 | −0.053 PR-AUC (p = 0.055) | rejected |
+| three Romanian/multilingual text encoders | −0.064 / −0.088 / −0.089 (all p ≤ 0.007) | rejected |
+| coded tumour descriptors as a third branch | −0.117 PR-AUC fused (p = 0.0007) | rejected |
+| feature-level fusion instead of late fusion | +0.009 (13/25, p = 0.87) | matches, not adopted |
+| biopsy pathology, 10- and 41-feature arms | -0.048 (p = 0.017) and -0.125 (p < 0.0001) | rejected |
+| biopsy pathology, `grade_only` (2 features) | +0.011 fused (17/25, p = 0.41) | **matches, and see below** |
+
+§4's step records carry each one in full, with the commands. **Grad-CAM closes the explainability
+criterion**, and for this architecture it is exact rather than approximate.
+
+**Three independent results say the binding constraint is cohort size, not modelling:** a 0.021
+difference the cohort cannot resolve, a measured selection optimism of 0.023 of the same magnitude,
+and a tuning failure caused directly by having only ~91 training breasts per fold.
+
+### The text branch across cohorts
 
 | Cohort | n breasts | Prevalence | ROC-AUC | PR-AUC |
 | ------ | --------- | ---------- | ------- | ------ |
@@ -50,8 +117,9 @@ radiologist. The old DMID pipeline still exists in `src/data.py`, `src/train.py`
 | adipose only | 86 | 50.0% | 0.709 ± 0.102 | 0.735 ± 0.115 |
 | pooled | 200 | 43.0% | 0.745 ± 0.074 | 0.667 ± 0.088 |
 
-**Dense-only is the honest headline** and the number to beat. Single collection, curated label,
-leakage gap −0.003.
+**Dense-only is the honest headline.** Single collection, curated label, leakage gap −0.003. The
+other two rows need the adipose collection, so they are licence-blocked (§7), and they are quoted
+from the committed artifact because they cannot be rebuilt on this box (trap §5.11).
 
 ### Verified on the cluster (2026-11-22)
 
@@ -93,12 +161,23 @@ the evaluation is unbiased.
 > means undertraining" — was the wrong one: two routes to the same frozen features disagreeing by
 > 0.2 was the signal, and comparing them was what found it.
 
-### Not built yet
+### Not built
 
-**Nothing structural.** Late fusion is now written (`src/fusion.py`, see step 3) — what is missing
-is a properly trained image run to feed it, which is step 1. The two remaining gaps are
-feature-level fusion, which needs CNN embeddings rather than probabilities and so needs a GPU pass
-that writes them out, and the report's stage-3 section.
+Nothing here blocks stage 5.
+
+- **Feature-level fusion** — concatenating the 2048-d image embedding with the TF-IDF vector instead
+  of averaging two probabilities. `adenopathy-research.md` §6.5 recommends it, and the reference
+  study found it beat probability averaging. It needs a GPU pass that writes penultimate-layer
+  features out. Better attempted on a larger cohort than this one.
+- **A backbone trained at higher resolution, or per-tile classification.** The 1536px failure is in
+  the representation and not the reduction (§4, step 2), so a different head will not rescue it.
+- **A loader for the adipose data already on disk** (§7). Unwritten rather than blocked.
+- **Tests.** There are currently zero in the repo.
+- **Plots.** No ROC or PR curves and no confusion-matrix figures. matplotlib is not installed on this
+  box, which is why `gradcam.overlay` is hand-rolled numpy and PIL. Every fold-wise score needed to
+  draw them is already in `artifacts/*.json`, so this is half an hour of work if the presentation
+  wants figures.
+- **`documentation/DEMO.md` is stale** — it predates stage 3 entirely.
 
 ---
 
@@ -221,7 +300,24 @@ python -c "from src import cohort, text_baseline; c = cohort.build(collections=(
 
 ---
 
-## 4. Prioritised next steps
+## 4. The record of what was done, and the one task left
+
+> **Start here.** All four steps below are **done**. The live task is **stage 5: integrating the
+> adopted model into the application** — `mean` fusion over the 768px ResNet-50 image branch and the
+> TF-IDF text branch. §6.4 of `stage4-improvements.md` gives the reasoning for that choice and §6.2
+> its size and inference cost. Stage 5 needs no GPU training, only one forward pass per image.
+>
+> **Do not start a new experiment to push the number up by tuning.** The cheap *tuning* ideas are
+> spent, and §2 explains why the next real gain is more breasts rather than more hyperparameters.
+> That conclusion survived stage 5, but stage 5 also found it was answering the wrong question:
+> the pipeline was reading about fifteen of `metadata.csv`'s 49 columns and 142 of the 494
+> mammograms on disk. **More columns and more views of the breasts we already have** is the same
+> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §4
+> ranks what is left, with the cost of each. If a number has to move, that queue and the adipose
+> licence are the honest routes.
+>
+> The step records that follow are kept because they hold the exact commands, the artifact paths and
+> the reasoning behind every adopted choice. Read the relevant one before re-running anything.
 
 ### Step 1 — Image baselines, properly trained
 
@@ -388,7 +484,7 @@ Chest wall is on the left after standardisation, so the axilla is the upper-left
 | MLO | 114 | 0.357 | 0.199 |
 | CC | 27 | 0.305 | 0.157 |
 
-Positives vs negatives **Mann-Whitney p = 0.014**. This *complicates* the §5.7 "axilla is out of
+Positives vs negatives **Mann-Whitney p = 0.014**. This *complicates* the §5.8 "axilla is out of
 frame" reading. **But do not lean on it:** a frozen-probe head on identical features gives CAMs
 agreeing at only median Spearman 0.340 (min −0.102), the quadrant is a proxy that also contains
 chest-wall tissue, and skin-line edge artefacts are visible. Saliency-free version: MLO ROC 0.646 vs
@@ -458,6 +554,75 @@ meta-training rows were predicted by base models that may have trained on that f
 Nested CV would fix it and the cohort is far too small to afford it, which is exactly why the
 fit-nothing combiners are reported beside the fitted ones.
 
+### Step 5 — The stage-4 presentation follow-up (2026-11-29)
+
+**Done, and nothing in the adopted pipeline changed.** Four observations came back from presenting
+stage 4; the full account is `documentation/presentation-followup.md` and report §5.7. Summary of
+what is now on disk and what it cost:
+
+- **Resampling.** `images.py` now takes a `--resample` filter at both resize stages, with LANCZOS
+  the default so every committed run still reproduces bit-identically (verified, 12/12 images).
+  Caches exist at `data/processed/rdbmc/1024-{bicubic,box,bilinear}`. `python -m src.resample_probe`
+  measures ringing (LANCZOS 3.54%, bicubic 1.78%, box 0.00% by construction) and screens each arm
+  with the frozen probe. Bicubic won the probe by +0.0105 (p = 0.0088) and **lost the trained-head
+  confirmation, −0.0022 at p = 0.94** (`~/mirpr-runs/bicubic_768_resnet50/`). The probe and the
+  trained branch disagreed, most plausibly because `RandomResizedCrop` resamples again over 30
+  epochs. **Treat the probe as a screen, not a substitute for the confirmation run** — this is the
+  first case this stage where it mispredicted.
+- **Embeddings.** `python -m src.embeddings --all`. DINOv2 (at 756px, since its patch is 14px)
+  loses by 0.053; multilingual E5, Romanian BERT and MiniLM lose to TF-IDF by 0.064 / 0.088 / 0.089.
+  Feature-level concatenation, the research doc's §6.5 recommendation, finally exists and **matches**
+  late fusion (0.777 vs 0.768, 13/25, p = 0.87). Keep the artifact's number for transduction:
+  fitting the vectoriser on all 114 breasts rather than in-fold is worth **+0.010 PR-AUC** with no
+  label leak.
+- **Where the branch looks.** `src/gradcam.py` gained a tissue control and a tumour test, and
+  `schema.Lesion` now carries `Mass_Localization` / shape / margin off the sheet. The branch looks
+  **+0.138 higher in the frame than the tissue it is looking at** (99/114 MLO, p = 3.2e-15) and its
+  attention is **unrelated to the annotated tumour quadrant** (0.686 vs 0.655, p = 0.51). The coded
+  tumour description as a branch scores ROC 0.551 and **costs 0.117 PR-AUC fused**
+  (`src/tabular_baseline.py`). So the presentation's reading was right, and the tumour's recorded
+  appearance is not where the missing signal is either.
+- **Figures.** `python -m src.figures` renders eleven figures into `documentation/figures/` from the
+  committed artifacts. matplotlib is now in `requirements.txt`. Grad-CAM overlays are still never
+  committed; every figure is metrics.
+
+**New trap, now §5.13:** `HF_HOME` has the same empty-`XDG_CACHE_HOME` bug as `TORCH_HOME`.
+
+### Step 6 — Stage 5, the modelling clause (2026-11-30)
+
+**Done, and the adopted pipeline still has not changed.** `documentation/stage5-improvements.md` is
+the deliverable. Two things came out of it.
+
+**The audit.** Before proposing anything, we compared what the pipeline reads against what RDBMC
+publishes. 49 metadata columns, about 15 read. 494 2D mammograms on disk, 142 used. 877
+tomosynthesis projections and 875 reconstructions, none fetched. English translations of every
+report, ignored. Native 3328 x 4096 pixels, fed at 768. Each of those exclusions was individually
+reasoned and recorded in a docstring; together they are the biggest unexploited resource in the
+project.
+
+**The branch.** `python -m src.pathology_baseline --fusion` adds the biopsy histopathology as a
+branch: Nottingham grade, receptors, HER2, Ki-67, invasiveness, histological type. `schema.Pathology`
+and `rdbmc._pathology` load it; `artifacts/pathology_metrics.json` holds all 25 per-fold values.
+
+- `grade_only`, 2 features: **ROC 0.677**, better than the coded mammographic branch (0.551) and
+  close to the image branch (0.645). Fused with text it gains **+0.057 PR-AUC, 18/25, p = 0.039**.
+- Added to the adopted fusion it reaches **0.779**, the project's highest figure, at **p = 0.41**.
+  Recorded, not claimed, like the 0.789 calibrated probe.
+- `nomogram` (10 features) and `full` (41) are refused, the latter at p < 0.0001. 91 training
+  breasts will not carry a wide design matrix, and the full arm's largest coefficients are
+  missingness indicators, so it partly models who received a full workup.
+- **The number to remember:** text + image minus text + `grade_only` is **+0.019 PR-AUC, the image
+  branch better on 12 of 25 folds, p = 0.44.** A frozen ResNet-50 over 142 mammograms is
+  indistinguishable from two spreadsheet columns. Report §5.7 and §5.8 carry this.
+
+Admissibility is argued in `schema.Pathology`'s docstring rather than assumed: the label is an
+imaging feature and the biopsy comes after it, but cohort membership requires biopsy-confirmed
+malignancy, so the pathology exists for every breast the model is asked about. The open question,
+worth putting to the collection's authors, is whether the values come from the core biopsy or the
+resection specimen.
+
+**Eleventh figure:** `python -m src.figures --only pathology`.
+
 ### Step 4 — Report the numbers
 
 **Done.** `documentation/report.md` now carries a full **§5, "A second task: axillary adenopathy
@@ -473,8 +638,12 @@ bibliography entry 9.
 level and carries a correction note quantifying the patient overlap (13 of 26 test images). Done,
 not pending.
 
-**What the report does not yet contain** is the resolution experiment (step 2), which is the only
-remaining stage-3 experiment and is flagged as unexplored in §5.7.
+**The report now contains all of it.** §5.4 gained the text-branch tuning result, §5.5 the
+resolution ladder including the 1536px turnover, the rejected pooling explanation and where the
+branch looks, §5.6 the probe-versus-head comparison and the calibration result, and §5.8's
+limitations were amended to quote the measured selection optimism instead of arguing for it. The
+stage-4 criteria have a document of their own, `documentation/stage4-improvements.md`, which is what
+the course grades for this stage.
 
 ---
 
@@ -548,6 +717,16 @@ remaining stage-3 experiment and is flagged as unexplored in §5.7.
     explicitly in any new job script; do not rely on the default while `XDG_CACHE_HOME` is empty.
     The `torch/` line in `.gitignore` is kept as insurance against a run that forgets to.
 
+13. **`HF_HOME` has the same bug as `TORCH_HOME`, and it bites anything that pulls from the
+    Hugging Face hub.** With `HF_HOME` unset, `huggingface_hub.constants.HF_HUB_CACHE` resolves to
+    the **relative** `huggingface/hub` for exactly the reason in §5.12, so checkpoints land under
+    whatever directory the run started in — inside the repo, in practice. `src/embeddings.py` sets
+    `HF_HOME` at module import, **before** importing anything from `huggingface_hub`, because that
+    package reads the variable at import time and setting it afterwards does nothing. Any new
+    module that downloads a checkpoint needs the same guard. Check with
+    `python -c "import huggingface_hub.constants as c; print(c.HF_HUB_CACHE)"`; the answer must be
+    absolute.
+
 ---
 
 ## 6. Hard constraints
@@ -604,9 +783,9 @@ remaining stage-3 experiment and is flagged as unexplored in §5.7.
 
 Earlier versions of this table recommended `claude-mem:*` and `tdd` skills. **They are not
 installed on this machine**, so do not go looking for them. Cross-session memory is instead a plain
-directory of Markdown files, now populated on the cluster, holding the torch/Pascal constraint, the
-adipose-dataset finding, the Kaggle auth route and the stage-3 branch status. It is read
-automatically at session start; this document remains the fuller account.
+directory of Markdown files, now holding seven: the torch/Pascal constraint, the relative-cache trap
+(which covers `HF_HOME` as well as `TORCH_HOME`), the BatchNorm bug, the adipose-dataset finding,
+the Kaggle auth route, the no-AI-writing rule for graded documents, and the branch status. It is read automatically at session start; this document remains the fuller account.
 
 If `labels.py` or `reports.py` are touched, still pin the hand-checked cases first — their regexes
 were tuned against audited real examples and a change that "looks right" silently moves label
@@ -616,15 +795,18 @@ counts.
 
 ## 9. One-paragraph orientation
 
-The data layer, label extraction, patient-grouped CV and text baselines are built, validated and
-pushed; the honest headline is text-only ROC-AUC 0.801 on 114 dense-collection breasts. The image
-branch is written, the images and cache are now on the cluster, and the training loop runs on the
-GPU — what remains of step one is choosing an epoch count and running the three-backbone
-comparison.
-The genuinely open research question is whether imaging adds anything on top of the text signal,
-which is step three. Most of the intellectual work so far has been in *not* fooling ourselves:
-patient-level text leakage, a collection-identity shortcut, a redaction-marker feature, and a
-frozen trunk that silently kept training its own BatchNorm statistics. Keep that posture in both
-directions — at n=114 an implausibly good number is far more likely to be a leak than a result, and
-an implausibly *bad* one is more likely to be a bug than a finding. The image branch spent three
-weeks written off as "undertraining" on exactly that mistake.
+Stages 3 and 4 are finished. The data layer, label extraction, patient-grouped CV, both branches
+and the fusion are built, validated, committed and pushed, and the delivered result is **fusion at
+PR-AUC 0.768, beating text alone by +0.076 on 23 of 25 folds**. The research question — whether
+imaging adds anything on top of the text signal — was the whole point of the exercise, and the
+answer is yes. What remains is stage 5, putting that model behind the application, and two tasks
+that are not modelling: the adipose licence and axilla annotations. Most of the intellectual work
+went into *not* fooling ourselves: patient-level text leakage, a collection-identity shortcut, a
+redaction-marker feature, a frozen trunk that silently kept training its own BatchNorm statistics,
+and five candidate improvements that a paired test refused where a difference of means would have
+waved them straight through. Keep that posture in both directions — at n=114 an implausibly good
+number is far more likely to be a leak than a result, and an implausibly *bad* one is more likely to
+be a bug than a finding. The image branch spent three weeks written off as "undertraining" on
+exactly that mistake. If one number is worth memorising it is this: selection optimism on this
+cohort measures **+0.023 PR-AUC**, which is larger than most of the improvements anyone will be
+tempted to claim.
