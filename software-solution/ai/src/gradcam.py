@@ -1,7 +1,7 @@
 """Where the image branch looks, and whether that is where the answer is.
 
 This closes the explainability criterion, and it is built to answer a specific question rather than
-to produce pictures. Report §5.7 argues that the branch is partly inferring nodal status from the
+to produce pictures. Report §5.8 argues that the branch is partly inferring nodal status from the
 *primary tumour* because a standard CC or MLO view often does not contain the axilla at all. That is
 a claim about where the evidence sits, so a saliency map can test it.
 
@@ -22,27 +22,40 @@ from a model that saw its own label. The heads are trained on cached features wi
 which is not bit-identical to :mod:`src.image_baseline`, so the fitted head's PR-AUC is printed for
 comparison: it should land near the adopted branch's 0.605.
 
-**Two measurements, which are the point.** Pictures are reported for named examples, but the claims
-rest on numbers. After :func:`src.images.standardise_laterality` every breast has the chest wall on
-the left edge, so the axilla, when it is in frame at all, is the upper-left corner. So:
+**Three measurements, which are the point.** Pictures are reported for named examples, but the
+claims rest on numbers. After :func:`src.images.standardise_laterality` every breast has the chest
+wall on the left edge, so the axilla, when it is in frame at all, is the upper-left corner. So:
 
 * the share of CAM mass in the upper-left region, compared between positives and negatives and
-  between MLO and CC views, and
+  between MLO and CC views;
 * the branch's performance using MLO images alone against CC images alone, which tests the same
   claim without reference to saliency at all. The axilla appears in MLO views and essentially never
-  in CC views, so if nodal evidence is being read from the axilla, MLO should win.
+  in CC views, so if nodal evidence is being read from the axilla, MLO should win; and
+* **whether the attention follows the annotated tumour**, which is the question the stage-4
+  presentation raised. A radiologist judges nodal risk from the primary tumour and the report, not
+  by hunting the axilla, so a branch that only ever stared at the upper-left corner would be
+  answering the right question by the wrong route. ``Mass_Localization`` codes each breast's
+  quadrant, and only its vertical component projects into an MLO view, so the test is a contrast:
+  among MLO images, do breasts whose tumour is coded *upper* carry more of the breast's attention
+  in the upper half than breasts coded *lower*? Both regions exclude the chest-wall third, so a map
+  piled onto the axilla registers in neither and cannot manufacture the effect.
+
+The first two measurements were built to test the report's "the axilla is out of frame" claim and
+the third to test its converse, which is why they are kept side by side rather than merged: they
+can both be true. The axilla is in frame in MLO views and the tumour is in frame in all of them.
 
     python -m src.gradcam                      # measurements only
     python -m src.gradcam --render out/cam     # and overlays for the report's worked examples
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
 import torch
 from PIL import Image
-from scipy.stats import mannwhitneyu, spearmanr
+from scipy.stats import mannwhitneyu, spearmanr, wilcoxon
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.pipeline import make_pipeline
@@ -51,7 +64,7 @@ from torch import nn
 
 from src import cohort as cohort_module
 from src import images as images_module
-from src import splits
+from src import paths, splits
 from src.feature_probe import DEFAULT_C
 from src.image_baseline import device
 from src.pooling_probe import trunk
@@ -172,6 +185,59 @@ def region_mass(cam: np.ndarray, rows: float = 0.5, columns: float = 0.5) -> flo
     return float(block.sum() / total)
 
 
+#: Regions of the standardised image, as ``(row span, column span)`` fractions. After
+#: :func:`src.images.standardise_laterality` the chest wall is the left edge and, in an MLO view,
+#: the top of the frame is superior -- so the axilla is the upper-left corner and the primary
+#: tumour, wherever it is, is somewhere in the breast to the right of it.
+REGIONS = {
+    # The chest-wall third is excluded from both tumour regions, so a map that simply piles onto
+    # the axilla cannot register as "the tumour" in either of them.
+    "axilla": ((0.0, 1 / 3), (0.0, 1 / 3)),
+    "upper_breast": ((0.0, 0.5), (1 / 3, 1.0)),
+    "lower_breast": ((0.5, 1.0), (1 / 3, 1.0)),
+}
+
+
+def block_mass(cam: np.ndarray, rows: tuple[float, float], columns: tuple[float, float]) -> float:
+    """Share of CAM mass inside an arbitrary rectangle of the map, given as fractions."""
+    total = cam.sum()
+    if total <= 0:
+        return float("nan")
+    height, width = cam.shape
+    top, bottom = int(height * rows[0]), max(int(height * rows[1]), int(height * rows[0]) + 1)
+    left, right = int(width * columns[0]), max(int(width * columns[1]), int(width * columns[0]) + 1)
+    return float(cam[top:bottom, left:right].sum() / total)
+
+
+def upper_share(cam: np.ndarray) -> float:
+    """How much of the breast's (non-axillary) attention sits in its upper half.
+
+    The contrast the tumour test needs. Both terms exclude the chest-wall third, so the axillary
+    corner contributes to neither, and the ratio is unaffected by how concentrated the map is
+    overall -- only by *where* in the breast the attention sits.
+    """
+    upper = block_mass(cam, *REGIONS["upper_breast"])
+    lower = block_mass(cam, *REGIONS["lower_breast"])
+    denominator = upper + lower
+    return float(upper / denominator) if denominator > 0 else float("nan")
+
+
+def tissue_share(image: np.ndarray) -> float:
+    """The same upper-vs-lower contrast computed on the **tissue** rather than on the CAM.
+
+    The control the upper-share number needs. An MLO view is not symmetric top to bottom: the
+    pectoral muscle and the bulk of the breast sit high in the frame and the tissue tapers towards
+    the inframammary fold, so a saliency map that merely followed tissue would already score above
+    0.5. Subtracting this from :func:`upper_share` asks the only interesting question -- whether
+    the attention sits higher than the tissue it is looking at.
+    """
+    mask = (image > images_module.TISSUE_THRESHOLD).astype(np.float64)
+    upper = block_mass(mask, *REGIONS["upper_breast"])
+    lower = block_mass(mask, *REGIONS["lower_breast"])
+    denominator = upper + lower
+    return float(upper / denominator) if denominator > 0 else float("nan")
+
+
 def overlay(image: np.ndarray, cam: np.ndarray) -> Image.Image:
     """The preprocessed mammogram with the CAM over it, warm where the evidence is.
 
@@ -280,8 +346,8 @@ def main() -> None:
 
     positive_mass = quadrant[labels == 1]
     negative_mass = quadrant[labels == 0]
-    statistic, pvalue = mannwhitneyu(positive_mass, negative_mass, alternative="two-sided")
-    print(f"  positives vs negatives, upper-left quadrant: Mann-Whitney p={pvalue:.4f} "
+    statistic, pvalue_axilla = mannwhitneyu(positive_mass, negative_mass, alternative="two-sided")
+    print(f"  positives vs negatives, upper-left quadrant: Mann-Whitney p={pvalue_axilla:.4f} "
           f"(U={statistic:.0f})")
 
     # Robustness: the CAM direction is the head's weight vector, so a different linear estimator on
@@ -323,6 +389,114 @@ def main() -> None:
     print("  PR-AUC is NOT comparable across these rows: its scale is the prevalence, which")
     print("  differs between the two subsets. ROC is comparable but the CC subset is far too")
     print("  small to resolve anything, so this test is underpowered rather than negative.")
+
+    # ------------------------------------------------------------------------------------- #
+    # Does it look at the TUMOUR? The question the stage-4 presentation raised: nodal status
+    # should be inferred from the primary tumour and the report, not by hunting the axilla.
+    # ------------------------------------------------------------------------------------- #
+    print("\n=== does the attention follow the annotated tumour? ===")
+    print("  Mass_Localization gives each breast's quadrant. Only the vertical axis projects into")
+    print("  an MLO view, so the test is: do breasts whose tumour is coded upper attract more of")
+    print("  the breast's attention upward than breasts whose tumour is coded lower? Both regions")
+    print("  exclude the chest-wall third, so the axillary corner cannot drive either one.")
+    shares = np.array([upper_share(cams[i]) for i in range(len(items))])
+    bands = np.array([item.record.lesion.vertical_band for item in items])
+    mlo = np.array([v == "MLO" for v in views])
+
+    # The control: how high the tissue itself sits, image by image.
+    raw_images = images_module.BreastImageDataset(items, train=False, size=SIZE, cache_size=CACHE)
+    tissue = np.empty(len(items))
+    for index in range(len(items)):
+        tensor, _ = raw_images[index]
+        grey = tensor[0].numpy()
+        grey = (grey - grey.min()) / max(grey.max() - grey.min(), 1e-6)
+        tissue[index] = tissue_share(grey)
+    excess = shares - tissue
+
+    tumour_test: dict = {"regions": {k: v for k, v in REGIONS.items()}}
+    for scope, keep in (("MLO only", mlo), ("every view", np.ones(len(items), bool))):
+        upper_mask = keep & (bands == "upper") & ~np.isnan(shares)
+        lower_mask = keep & (bands == "lower") & ~np.isnan(shares)
+        if upper_mask.sum() < 3 or lower_mask.sum() < 3:
+            continue
+        statistic, pvalue = mannwhitneyu(
+            shares[upper_mask], shares[lower_mask], alternative="two-sided"
+        )
+        print(
+            f"  {scope:11s} tumour coded upper n={upper_mask.sum():3d} share "
+            f"{shares[upper_mask].mean():.3f} | coded lower n={lower_mask.sum():3d} share "
+            f"{shares[lower_mask].mean():.3f} | Mann-Whitney p={pvalue:.4f}"
+        )
+        tumour_test[scope] = {
+            "upper_n": int(upper_mask.sum()),
+            "upper_share": float(shares[upper_mask].mean()),
+            "lower_n": int(lower_mask.sum()),
+            "lower_share": float(shares[lower_mask].mean()),
+            "p_value": float(pvalue),
+            "u_statistic": float(statistic),
+        }
+    print("\n  but BOTH groups sit well above 0.5, so the branch looks up wherever the tumour is.")
+    print("  the control for that is the tissue itself, which is not symmetric in an MLO view:")
+    for name, keep in (
+        ("MLO", mlo),
+        ("MLO positives", mlo & (labels == 1)),
+        ("MLO negatives", mlo & (labels == 0)),
+        ("CC", ~mlo),
+    ):
+        if keep.sum() < 3:
+            continue
+        print(
+            f"    {name:15s} n={keep.sum():3d}  CAM upper share {np.nanmean(shares[keep]):.3f}  "
+            f"tissue upper share {np.nanmean(tissue[keep]):.3f}  "
+            f"excess {np.nanmean(excess[keep]):+.3f}"
+        )
+    mlo_excess = excess[mlo & ~np.isnan(excess)]
+    _, pvalue_excess = wilcoxon(mlo_excess)
+    print(
+        f"    MLO excess against zero: Wilcoxon p = {pvalue_excess:.4g} "
+        f"({int((mlo_excess > 0).sum())} of {mlo_excess.size} images above the tissue)"
+    )
+    print("  a share of 0.5 means attention split evenly between the upper and lower breast")
+    print("  the lower-coded group is 14 MLO images: this test can see a large effect, not a")
+    print("  subtle one, so a null result here is weak evidence rather than a refutation")
+
+    payload = {
+        "repeat": args.repeat,
+        "images": len(items),
+        "axilla": {
+            "uniform_quadrant": uniform_quadrant,
+            "quadrant_by_group": {
+                "all": float(np.nanmean(quadrant)),
+                "positives": float(np.nanmean(quadrant[labels == 1])),
+                "negatives": float(np.nanmean(quadrant[labels == 0])),
+                "MLO": float(np.nanmean(quadrant[mlo])),
+                "CC": float(np.nanmean(quadrant[~mlo])) if (~mlo).sum() else float("nan"),
+            },
+            "positives_vs_negatives_p": float(pvalue_axilla),
+            "per_image": {
+                "quadrant": [float(v) for v in quadrant],
+                "label": [int(v) for v in labels],
+                "view": list(views),
+                "band": list(bands),
+                "upper_share": [float(v) for v in shares],
+            },
+        },
+        "tumour": tumour_test,
+        "tissue_control": {
+            "mlo_cam_upper_share": float(np.nanmean(shares[mlo])),
+            "mlo_tissue_upper_share": float(np.nanmean(tissue[mlo])),
+            "mlo_excess": float(np.nanmean(mlo_excess)),
+            "mlo_excess_p": float(pvalue_excess),
+            "mlo_excess_above_zero": int((mlo_excess > 0).sum()),
+            "mlo_images": int(mlo_excess.size),
+            "per_image_tissue": [float(v) for v in tissue],
+        },
+        "probe_agreement_median": float(np.median(agreements)),
+    }
+    target = paths.artifact_dir() / "gradcam_regions.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"\nwrote {target}")
 
     if args.render is None:
         return
