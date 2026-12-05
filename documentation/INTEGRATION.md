@@ -108,12 +108,14 @@ result = predict(
 ```json
 {
   "probability": 0.63,
+  "uncalibrated_probability": 0.78,
+  "calibrated": true,
   "positive": true,
   "label": "adenopathy likely",
   "branches": {"text": 0.71, "image": 0.55, "images_scored": 1},
-  "operating_point": {"name": "sensitivity_90", "threshold": 0.45,
-                      "sensitivity": 0.907, "specificity": 0.648,
-                      "npv": 0.92, "ppv": 0.609},
+  "operating_point": {"name": "sensitivity_90", "threshold": 0.263,
+                      "sensitivity": 0.902, "specificity": 0.623,
+                      "npv": 0.913, "ppv": 0.591},
   "model": {"version": "adenopathy-mean-fusion", "cross_validated_pr_auc": 0.768},
   "warnings": [],
   "disclaimer": "Research prototype. Not a medical device and not usable for diagnosis."
@@ -184,12 +186,17 @@ The model outputs a probability. Turning it into a yes or no needs a threshold, 
 right depends on what the user does with the answer. All four are in `bundle.json`, measured on
 the cross-validated predictions of 114 breasts:
 
-| Operating point | Threshold | Sensitivity | Specificity | PPV | NPV | Misses |
-| --------------- | --------- | ----------- | ----------- | --- | --- | ------ |
-| `youden` | 0.469 | 0.86 | 0.72 | 0.65 | 0.90 | 6 of 43 |
-| **`sensitivity_90`** (default) | 0.450 | 0.91 | 0.65 | 0.61 | 0.92 | 4 of 43 |
-| `sensitivity_95` | 0.411 | 0.95 | 0.37 | 0.48 | 0.93 | 2 of 43 |
-| `prevalence` | 0.377 | 0.98 | 0.13 | 0.40 | 0.90 | 1 of 43 |
+| Operating point | Threshold | Sensitivity | Specificity | PPV | NPV |
+| --------------- | --------- | ----------- | ----------- | --- | --- |
+| `youden` | 0.329 | 0.87 | 0.69 | 0.63 | 0.89 |
+| **`sensitivity_90`** (default) | 0.263 | 0.90 | 0.62 | 0.59 | 0.91 |
+| `sensitivity_95` | 0.161 | 0.95 | 0.37 | 0.48 | 0.93 |
+| `prevalence` | 0.377 | 0.82 | 0.72 | 0.64 | 0.87 |
+
+**These thresholds are lower than they look**, and lower than an earlier version of this guide
+printed. The fused score is now recalibrated before a threshold is read off it, so 0.263 on the
+calibrated scale is the same decision 0.450 was on the uncalibrated one. Do not mix the two: use
+`probability`, never `uncalibrated_probability`, for the comparison.
 
 `sensitivity_90` is the default because the clinical decision this informs is whether to go
 straight to axillary dissection, so a missed node is the expensive error. Change it with
@@ -197,7 +204,27 @@ straight to axillary dissection, so a missed node is the expensive error. Change
 
 **These numbers are optimistic.** Each threshold was chosen by scanning the same predictions it is
 scored on, so expect somewhat worse in practice. The bundle records that caveat in
-`operating_point_basis`.
+`operating_point_basis`. They are derived from 570 breast-repeat rows rather than from a
+repeat-averaged vector of 114, which is a wider and slightly less flattering basis than the one an
+earlier version of this guide used.
+
+### Why there is a calibration step at all
+
+Averaging two probabilities gives a number that ranks breasts well and is not a probability. On
+this cohort the raw fused score has a calibration slope of 5.9 and a mean of 0.467 against an
+observed prevalence of 0.377, so it over-states risk and uses almost none of its range. A
+clinician reading "0.47" would be misled, and a threshold on such a score is arbitrary.
+
+The bundle therefore carries two numbers, a slope and an intercept, and applies
+`expit(slope * logit(p) + intercept)` to the fused score. This is a strictly monotone map, so it
+**cannot change the ranking**: ROC-AUC and PR-AUC are bit-identical to the uncalibrated pipeline,
+and the headline is still PR-AUC 0.768. What it changes is that the number means what it says, and
+the Brier score improves on 25 of 25 folds (p < 0.00001). The full account is
+`stage5-improvements.md` §8.
+
+**One case is deliberately not calibrated.** The map was fitted on scores produced by both
+branches. If only one branch runs, `predict` leaves the score raw, sets `"calibrated": false` and
+warns. Surface that warning: a one-branch number is a ranking score, not a risk.
 
 ## 7. Five ways to get this wrong
 
@@ -254,8 +281,11 @@ misleading demo.
   one hospital and one scanner. Nothing is known about how it behaves elsewhere.
 - **PR-AUC 0.768 against a prevalence of 0.377.** Useful, far from decisive. At the default
   threshold it misses roughly 1 node-positive breast in 11.
-- **The probability is not calibrated for display as a percentage risk.** Show the category and
-  the threshold rather than "63% chance of cancer spread".
+- **The probability is now calibrated, within the limits of 114 breasts.** It may be shown as a
+  percentage, which an earlier version of this guide advised against. Its calibration slope is
+  1.2 against a perfect 1.0 and its mean matches the observed prevalence to three decimals, so
+  "roughly a 60% chance" is defensible where "63.0%" is not: round it, and keep the category and
+  the threshold beside it. This holds only when `"calibrated": true`.
 - **86 of the 114 breasts had only one mammographic view**, so the model is used to seeing one
   image per breast. Supplying two is fine and slightly better supported, not worse.
 

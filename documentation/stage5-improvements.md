@@ -23,7 +23,15 @@ the files publish a 425 x 266 preview and keep the reconstruction in a vendor pr
 feeding that preview as a second view costs a tenth of a point of PR-AUC. In-domain pretraining,
 the last representation idea the project had, takes the image branch to chance. And cropping to
 the axilla does not win either, but it shows that about a ninth of the image carries everything
-the branch is using. The adopted pipeline is unchanged by all five.
+the branch is using. The adopted pipeline is unchanged by all five, and character n-grams in §9
+make that six.
+
+**One change is adopted, and it is the first since stage 4.** The fused score was never a
+probability: its calibration slope is 5.9 and it over-states prevalence by nine points, which no
+ranking metric can see and which makes the threshold in the deployment bundle arbitrary. One Platt
+map on the output fixes it, improves the Brier score on **25 of 25 folds at p < 0.00001**, and
+leaves ROC-AUC and PR-AUC bit-identical, because a monotone transform cannot reorder anything.
+§8 is that result and the headline is still 0.768.
 
 ---
 
@@ -576,40 +584,239 @@ than about the architecture, and the practical consequence is for whoever gets m
 annotated axilla, or a higher-resolution acquisition of that corner, is where the next real gain
 in this branch would come from.
 
-## 8. The queue, ranked, with what each would cost
+## 8. Recalibrating the fused score, and the first change adopted since stage 4
 
-Nothing below has been run. The ranking is by expected gain per unit of effort, given that the
-The ranking is by expected gain per unit of effort. Four items have left this list since it was
-written, all of them refused: numeric extraction from the reports in §4, tomosynthesis in §5,
-in-domain pretraining in §6 and the axillary crop in §7. The heading of this section used to say the bottleneck was
-representation quality and input. §6 closed the representation half of that three times over, and §5 and §7
-closed the two best input ideas, so the ranking below should be read as considerably less
-confident than when it was written. One candidate not on the list is the only one a reader has
-asked for since: a **jointly trained multimodal model**, one network over pixels and text with the
-fusion learned rather than fixed. Feature-level concatenation of frozen embeddings already matches
-late fusion at p = 0.87, so the expectation is low, but it has not been measured.
+Everything above refuses a candidate. This one is adopted, and it is adopted on a criterion no
+earlier experiment in this project ever measured.
+
+### 8.1 What was wrong, and why no ranking metric could see it
+
+Every figure this project quotes is a ranking metric. ROC-AUC and PR-AUC depend only on the order
+of the scores, so both are blind to the question an application has to answer: when the model says
+0.45, do roughly 45% of such breasts have adenopathy? Two deliverables now depend on that answer.
+`src.export_model` writes a **threshold** into the deployment bundle, and `src.predict` returns a
+**probability** that an interface puts in front of a clinician.
+
+Measured over the same 25 folds, the adopted pipeline's fused score is badly miscalibrated:
+
+| | adopted fusion |
+| --- | --- |
+| calibration slope (1.0 is perfect) | **5.90** |
+| expected calibration error, 10 equal-count bins | **0.204** |
+| mean predicted probability | **0.467** |
+| observed prevalence | 0.377 |
+
+A slope of 5.9 means the outcome's log-odds move nearly six times faster than the predicted
+log-odds: the scores are squeezed into a narrow band around the middle and almost none of their
+range is used. That is exactly what averaging two probabilities does, and it is the mechanism
+report §5.6 already suspected when `mean` failed to benefit from a better image branch. The
+pipeline also over-states prevalence by nine points. A threshold read off such a score is
+arbitrary, and the number an interface displays is wrong even when the ranking behind it is good.
+
+### 8.2 Five arms, and a rule fixed before the run
+
+The fix is Platt scaling of the **fused** score rather than of a branch. Branch-level calibration
+was already tried in report §5.6 and it reorders the fused scores, which is why its +0.021 PR-AUC
+needed a significance test and lost it at p = 0.35. Calibrating the output cannot reorder anything,
+because a Platt map is strictly monotone, so **ROC-AUC and PR-AUC are unchanged by construction**.
+`src.calibration.check_monotone` asserts that rather than trusting it.
+
+The rule, fixed before the run: adopt if the **Brier score** improves at p < 0.05 paired over the
+25 folds, the calibration slope moves toward 1 and the ECE falls. The quoted headline stays 0.768
+either way, because this comparison is not about ranking.
+
+Five arms. `head` is the adopted pipeline. `head +cal` is the candidate. `probe` swaps in the
+frozen-feature image branch and exists as the control for that swap, not as a candidate.
+`probe +cal nested` fits the calibrator inside a second patient-grouped cross-validation of the
+training split, refitting both branches, and exists to audit the cheap fit. `probe[cal]` is report
+§5.6's branch-level calibration, scored here on the calibration metrics it was never scored on.
+
+### 8.3 Results
+
+| arm | Brier | ECE | slope | mean predicted | PR-AUC | ROC-AUC |
+| --- | ----- | --- | ----- | -------------- | ------ | ------- |
+| `head`, adopted | 0.2129 | 0.204 | 5.90 | 0.467 | 0.7681 | 0.8289 |
+| **`head +cal`, adopted now** | **0.1785** | **0.121** | **2.17** | **0.377** | **0.7681** | **0.8289** |
+| `probe` | 0.1862 | 0.142 | 2.63 | 0.426 | 0.7628 | 0.7948 |
+| `probe +cal` | 0.1736 | 0.110 | 1.39 | 0.376 | 0.7628 | 0.7948 |
+| `probe +cal nested` | 0.1752 | 0.086 | 1.56 | 0.377 | 0.7628 | 0.7948 |
+| `probe[cal]`, report §5.6 | 0.1955 | 0.180 | 4.58 | 0.420 | 0.7892 | 0.8247 |
+
+Observed prevalence is 0.377. Paired against the adopted pipeline, `head +cal` improves the Brier
+score by **0.0344, better on 25 of 25 folds, p < 0.00001**. PR-AUC and ROC-AUC are **identical to
+the last decimal the artifact stores**, on every one of the 25 folds, which is the monotonicity
+check passing. The rule is met on all three conditions and the change is adopted.
+
+Two things in that table are worth more than the verdict. First, **branch-level calibration barely
+helps the fused score's calibration**: `probe[cal]` still has a slope of 4.58 and the second-worst
+ECE in the table. Calibrating one input of an average does not calibrate the average, which is the
+argument of §8.2 arriving as a measurement. Second, **`probe +cal` is the best-calibrated arm in
+the project**, slope 1.39 and ECE 0.110, and it is still not adopted, because adopting it would
+change the ranking for a PR-AUC difference the cohort cannot resolve (0.7628 against 0.7681,
+p = 0.63 in report §5.6). The project's rule about unresolvable differences applies to improvements
+it would like as much as to ones it would not.
+
+### 8.4 The shortcut audit
+
+The deployed calibrator is fitted on the training breasts' own out-of-fold fused scores. That is
+the same residual optimism `src.fusion` documents for `stack_lr`: a training row's score came from
+a model that never saw that row, but may have seen rows in this fold's test split. No label leaks
+and the independence is imperfect, so the question is how much the shortcut buys that it has not
+earned.
+
+Both rows below calibrate the **same** probe-based score, so the only thing that varies is where
+the calibrator's training data came from:
+
+| fit | Brier change | folds | p |
+| --- | ------------ | ----- | - |
+| cheap, on the training split's out-of-fold scores | -0.0126 | 21/25 | 0.0006 |
+| nested, on an inner patient-grouped cross-validation | -0.0109 | 22/25 | 0.0003 |
+| **cheap minus nested** | **-0.0017** | 16/25 | **0.26** |
+
+**The shortcut is worth 0.0017 Brier and that is inside noise.** The cheap fit may therefore be
+used, which matters because the honest version is only affordable with a frozen probe: a nested fit
+around the trained head would need 125 further GPU training runs.
+
+### 8.5 The one thing that gets worse, and why it is not a cost
+
+Accuracy falls 0.053 (p = 0.002) and F1 falls 0.153 (p = 0.00006). Both are computed at a **fixed
+0.5 threshold**, and that is the whole explanation: calibration correctly shrinks the scores toward
+the base rate, so fewer breasts cross 0.5, and recall falls from 0.666 to 0.453 with it. On the
+uncalibrated score, 0.5 happened to sit at a fairly sensitive point; on the calibrated one it sits
+well above the 0.377 prevalence.
+
+Nothing real is lost, because the ranking is bit-identical: at any **matched** sensitivity the two
+pipelines select exactly the same breasts. The operating point is chosen by scanning the score, so
+the bundle's own threshold moved with the scale, from 0.450 to **0.263** at 90% sensitivity. The
+honest reading is the reverse of a cost: this is a demonstration that the project's own
+accuracy, precision, recall and F1 columns, which every table since stage 2 has reported at a 0.5
+cut, were never meaningful for an uncalibrated model. They are kept for continuity and should not
+be compared across arms whose scales differ.
+
+### 8.6 What shipped
+
+`python -m src.export_model` now fits the calibrator on the **pooled per-repeat** out-of-fold fused
+scores, 570 rows, rather than on the repeat-averaged vector. Averaging five repeats narrows the
+distribution, so a calibrator fitted on it would be calibrated for a score the application never
+produces: live traffic is scored once, by one model. On that basis the slope goes 5.55 to **1.22**
+and the mean predicted probability 0.467 to **0.377** against an observed 0.377.
+
+The bundle gains no new file and no new dependency: two numbers in `bundle.json`, applied as
+`expit(slope · logit(p) + intercept)`. `src.predict` applies them and **refuses to apply them to a
+one-branch score**, which would be out of distribution, warning instead that the number is a
+ranking score rather than a calibrated risk. The deployment's operating points are re-derived from
+the recalibrated vector and are slightly less optimistic than the ones they replace, because the
+pooled basis is wider than the averaged one:
+
+| point | threshold | sensitivity | specificity | PPV | NPV |
+| ----- | --------- | ----------- | ----------- | --- | --- |
+| `youden` | 0.329 | 0.865 | 0.690 | 0.628 | 0.894 |
+| **`sensitivity_90`, default** | **0.263** | **0.902** | **0.623** | **0.591** | **0.913** |
+| `sensitivity_95` | 0.161 | 0.953 | 0.369 | 0.478 | 0.929 |
+| `prevalence` | 0.377 | 0.823 | 0.718 | 0.639 | 0.870 |
+
+Figure `recalibration.png` draws both halves of the change.
+
+---
+
+## 9. Character n-grams, and the English columns that are not a cheap experiment
+
+§10 ranked two text ideas first and cheapest. One of them is measured here and refused. The other
+turns out to have been mis-costed.
+
+### 9.1 Four arms, because a grid is what this cohort punishes
+
+`src.text_tuning` searched 288 word-level configurations and found nothing, but every one of them
+tokenised the same way. These reports are Romanian, written by several radiologists, with
+inconsistent diacritics and heavy inflection: `ganglioni`, `ganglionar`, `ganglionara` and
+`limfoganglionar` share a stem that a word-level vectoriser treats as four unrelated types.
+Character n-grams are the textbook answer and cost minutes.
+
+Four arms fixed before the run, not a grid, because `text_tuning` measured what a grid costs here:
+selection optimism of **+0.023 PR-AUC**, larger than any effect being looked for. The three
+comparisons against the baseline are Holm-corrected. The rule: adopt only if PR-AUC beats the
+adopted text branch at Holm-corrected p < 0.05 **and** the fused pipeline improves too.
+
+### 9.2 Results
+
+| arm | features | text PR-AUC | fused PR-AUC | text delta | folds | p |
+| --- | -------- | ----------- | ------------ | ---------- | ----- | - |
+| word 1-2, adopted | 792 | **0.6925** | **0.7681** | | | |
+| `char_wb` 3-5 | 4922 | 0.6653 | 0.7621 | -0.0272 | 10/25 | 0.101 |
+| `char_wb` 2-6 | 6982 | 0.6603 | 0.7490 | -0.0322 | 9/25 | 0.067 |
+| word + `char_wb` 3-5 | 5707 | 0.6877 | 0.7568 | -0.0048 | 13/25 | 0.773 |
+
+**Every character arm loses, none of them significantly, and nothing is adopted.** The union arm is
+the informative one: it contains the baseline's 792 features as a subset and still comes out 0.005
+below it, which says the 4915 character features are not adding signal but are diluting the
+weighting of the word features that carry it. The adopted word-level analyser stands. This is the
+eleventh candidate refused since stage 4.
+
+One confound is recorded rather than resolved: `stop_words` is silently inert for a character
+analyser in scikit-learn, so the character arms also drop the Romanian stop-word list. No arm here
+separates analyser from stop words, and if a character arm had won, that separation would have been
+the next run.
+
+### 9.3 The English translations are not the hour the queue claims
+
+§10 ranks "English clinical encoders on the English columns" first at "CPU, under an hour". That
+estimate is wrong, and the reason is worth recording because the naive version of this experiment
+would produce a spectacular and worthless result.
+
+`metadata.csv` does carry `Mammography report_English` and `Ultrasound report_English`, and
+`src.rdbmc.load` reads only the `_Original` columns, so the translations are genuinely unused. But
+two pieces of machinery between the column and the model are Romanian by construction:
+
+- **`src.reports.segment` is Romanian-only.** Its side markers are built from `stang`, `drept`,
+  `stg`, `drt` and a region vocabulary of `san`, `axila`, `adenopatie` and so on. English text would
+  not segment, so each breast would receive its sibling's findings too, which is the leak
+  `src.reports` exists to prevent.
+- **`src.labels.scrub_nodal` is Romanian-only**, and this is the dangerous one. Its vocabulary is
+  `adenopatie axilara`, `ganglion`, `limfoganglionar`, `metastaz`. Run over an English report it
+  removes **nothing**, so an English arm would be trained and scored on text that states the
+  radiologist's reading of the axilla. It would score far above the Romanian branch and the number
+  would be a paraphrase of the label.
+
+So the experiment needs an English marker set, an English nodal vocabulary, and a validation that
+the scrub actually fired, before it can produce a number worth reading. That is half a day plus an
+audit, not an hour, and it is re-ranked accordingly in §10.
+
+---
+
+## 10. The queue, ranked, with what each would cost
+
+Nothing below has been run. The ranking is by expected gain per unit of effort. **Six items have
+left this list since it was written**, all but one of them refused: numeric extraction from the
+reports in §4, tomosynthesis in §5, in-domain pretraining in §6, the axillary crop in §7, character
+n-grams in §9, and the clinical operating point, which §8 delivered. The heading of this section
+used to say the bottleneck was representation quality and input. §6 closed the representation half
+of that three times over, and §5 and §7 closed the two best input ideas, so the ranking below
+should be read as considerably less confident than when it was written. One candidate not on the
+list is the only one a reader has asked for since: a **jointly trained multimodal model**, one
+network over pixels and text with the fusion learned rather than fixed. Feature-level concatenation
+of frozen embeddings already matches late fusion at p = 0.87, so the expectation is low, but it has
+not been measured.
 
 | # | Candidate | Why it might work | Cost |
 | - | --------- | ----------------- | ---- |
-| 1 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
-| 2 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
-| 3 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
-| 4 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
-| 5 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
-| 6 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
+| 1 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
+| 2 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | **half a day plus an audit**, not the hour this said before: see §9.3 |
+| 3 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
+| 4 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
+| 5 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers, one of which predicts axillary nodal metastasis directly; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
 Alongside the modelling, three things would strengthen the result without moving the mean, which is
-the honest use of a cohort that cannot resolve 0.02:
+the honest use of a cohort that cannot resolve 0.02. The third is now done:
 
 - A **nested protocol** for the headline, so the quoted number is not the selection-optimistic one.
-- A **clinical operating point**: sensitivity at fixed specificity, negative predictive value for
-  rule-out, expected calibration error and a decision curve. This is what a radiologist judges, and
-  the project currently reports none of it.
 - **Patient-level bootstrap intervals** and a subgroup breakdown by BI-RADS, density and age.
+- ~~A **clinical operating point**~~: delivered in §8. Four thresholds with sensitivity,
+  specificity, PPV and NPV, and the expected calibration error that made them meaningful. A
+  decision curve is still missing.
 
 The repository also still has zero tests.
 
-## 9. What will not be retried
+## 11. What will not be retried
 
 Refused on a paired test over the shared folds, and not to be reopened without new data:
 
@@ -618,10 +825,11 @@ bicubic resampling, DINOv2, three Romanian and multilingual text encoders, the c
 descriptors, the `nomogram` and `full` pathology arms, tumour size extracted from the reports in
 all four of its readings, the tomosynthesis previews, alone, added everywhere, and added only
 where a second view was missing, in-domain pretraining both as BatchNorm adaptation and as a
-fine-tune of `layer4`, and now the axillary crop in all three of its framings. Feature-level fusion matches late
+fine-tune of `layer4`, the axillary crop in all three of its framings, and now character n-grams
+at 3 to 5, at 2 to 6 and unioned with the word features. Feature-level fusion matches late
 fusion at p = 0.87 and is not adopted for that reason rather than for a bad score.
 
-## 10. Reproducing this stage
+## 12. Reproducing this stage
 
 ```bash
 cd software-solution/ai
@@ -637,6 +845,11 @@ python -m src.tomo_probe --fusion           # the four arms of §5.2, in a cache
 
 python -m src.indomain --epochs 30 --fusion # the two arms of §6.3, in a cache of their own
 python -m src.axilla_probe --fusion         # the four arms of §7.2, four caches of their own
+
+python -m src.calibration                   # the five arms of §8.3 and the audit of §8.4
+python -m src.figures --only recalibration  # the figure
+python -m src.text_variants                 # the four analyser arms of §9.2, ~2 minutes CPU
+python -m src.export_model                  # refit the bundle with the calibrator of §8.6
 ```
 
 `src.indomain` is the only module here that trains anything, and it pins `cudnn.deterministic`,
@@ -649,8 +862,9 @@ anything.
 
 Results land in `artifacts/pathology_metrics.json`, `artifacts/size_metrics.json` and
 `artifacts/tomo_metrics.json`, `artifacts/indomain_metrics.json` and
-`artifacts/axilla_metrics.json`, which hold all 25 per-fold values for every row of §3.4, §4.3,
-§5.2, §6.3 and §7.2, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
+`artifacts/axilla_metrics.json`, `artifacts/calibration_metrics.json` and
+`artifacts/text_variants_metrics.json`, which hold all 25 per-fold values for every row of §3.4,
+§4.3, §5.2, §6.3, §7.2, §8.3 and §9.2, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
 most 41 columns, and the image branch enters only as its committed out-of-fold predictions. The
 tomosynthesis probe does one forward pass per image. Only the last trains anything, and 30 epochs
 over 181 images at 768px is about ten minutes on a GTX 1080.

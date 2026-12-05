@@ -136,6 +136,8 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `tomo_probe.py` | whether a second view helps, when the second view is a 425x266 preview |
 | `indomain.py` | pretraining the backbone on the mammograms the cohort does not use |
 | `axilla_probe.py` | cropping to the axillary corner at native resolution, against the whole breast |
+| `calibration.py` | whether the fused score is a probability, and the recalibration that makes it one |
+| `text_variants.py` | character n-grams and their union with words, against the adopted word analyser |
 | `export_model.py` | fits the adopted model on every breast and writes the deployment bundle |
 | `predict.py` | scores one breast from a bundle: the entry point an application calls |
 | `resample_probe.py` | resampling filters, their ringing and whether the classifier notices |
@@ -296,6 +298,24 @@ and costs the branch 0.057 PR-AUC, so don't use it.
 | probe, **Platt** | **0.789 ± 0.104** | 0.782 ± 0.112 |
 
 Reproduce: `python -m src.pooling_probe --fusion` and `python -m src.probe_calibration`.
+
+**Calibrating the fused score is the one change adopted since stage 4, and it is free.** The table
+above calibrates a *branch*, which reorders the fused scores and so needs a significance test it
+loses. Calibrating the *output* cannot reorder anything, because Platt scaling is strictly
+monotone, so PR-AUC and ROC-AUC come out bit-identical and the headline stays 0.768. What it fixes
+is that the fused score was never a probability: calibration slope **5.90** against a perfect 1.0,
+expected calibration error **0.204**, and a mean of **0.467** against an observed prevalence of
+0.377. After the map: slope **2.17**, ECE **0.121**, mean **0.377**, and the Brier score improves
+on **25 of 25 folds (p < 0.00001)**. The deployment bundle carries the two coefficients and
+`src.predict` applies them, except to a one-branch score, which is out of distribution and is
+flagged instead. Full account in `documentation/stage5-improvements.md` §8.
+
+Reproduce: `python -m src.calibration`, then `python -m src.export_model`.
+
+**Character n-grams were the last cheap text idea and they lose.** `char_wb` at 3 to 5 scores
+0.665 PR-AUC against the adopted word analyser's 0.693, at 2 to 6 it scores 0.660, and the union of
+words and characters 0.688; none is significant after Holm correction and all three are worse
+fused. Reproduce: `python -m src.text_variants`, about two minutes on CPU.
 
 **Grad-CAM is exact for this branch, not approximate.** A linear head on globally average-pooled
 features has constant gradient `W[c,k]/(H·W)` per feature-map cell, so Grad-CAM reduces to the

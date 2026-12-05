@@ -13,18 +13,28 @@ so if it ever disagrees with the documents it points at, they are right and this
 ## Where things stand
 
 Branch `feat/stage3-adenopathy-data`, **48 commits ahead of `main`, everything pushed, clean tree**.
-37 modules under `software-solution/ai/src/`, 17 metric artifacts, 11 figures.
+39 modules under `software-solution/ai/src/`, 19 metric artifacts, 12 figures.
 
-**The adopted model has not changed since stage 4 and that is the honest headline.** `mean` fusion
+**The model's ranking has not changed since stage 4 and that is the honest headline.** `mean` fusion
 of a frozen ImageNet ResNet-50 at 768px and a TF-IDF text branch: **PR-AUC 0.768** against a 0.377
 base rate, ROC-AUC 0.829, and the imaging branch is worth **+0.076 PR-AUC on 23 of 25 folds,
 p < 0.0001** over text alone. That last number is the project's research question and its answer.
 
-**Ten candidate improvements have been measured since stage 4 and none was adopted.** 1536px input,
-DINOv2, three Romanian text encoders, a 288-configuration text search, feature-level fusion, the
-coded tumour description, tumour size extracted from the prose, tomosynthesis as a second view,
-in-domain pretraining, and cropping to the axilla. Each verdict is a paired Wilcoxon over the 25
-shared folds, written up with its numbers. **Do not re-run any of them without new data.**
+**Twelve candidate improvements have been measured since stage 4 and exactly one was adopted.**
+Refused: 1536px input, DINOv2, three Romanian text encoders, a 288-configuration text search,
+feature-level fusion, the coded tumour description, tumour size extracted from the prose,
+tomosynthesis as a second view, in-domain pretraining, cropping to the axilla, and character
+n-grams. Each verdict is a paired Wilcoxon over the 25 shared folds, written up with its numbers.
+**Do not re-run any of them without new data.**
+
+**Adopted: recalibrating the fused score** (`stage5-improvements.md` §8, report §5.6). The fused
+score was never a probability. Its calibration slope was **5.90** against a perfect 1.0 and it
+over-stated prevalence by nine points, which no ranking metric can see and which made the
+threshold in the deployment bundle arbitrary. One Platt map on the output improves the Brier score
+on **25 of 25 folds at p < 0.00001** and leaves ROC-AUC and PR-AUC **bit-identical**, because a
+monotone transform cannot reorder anything. The headline is still 0.768; what changed is that the
+number the application shows now means what it says, and the default threshold moved from 0.450 to
+**0.263** on the new scale.
 
 **Two of those refusals changed what the project believes.** Nottingham grade plus a missingness
 flag, two columns of a spreadsheet, match the entire image branch (+0.019 for imaging, 12 of 25
@@ -39,7 +49,7 @@ uses no saliency method at all.
 | Document the improvements | **Done.** `stage5-improvements.md`, plus report §5.7 |
 | A deployable model | **Done.** `python -m src.export_model` writes a 50 KB bundle |
 | Integration guide | **Done.** `INTEGRATION.md`, and the modules are pushed |
-| Clinical operating point | **Done.** Four thresholds with sensitivity, specificity, PPV, NPV |
+| Clinical operating point | **Done.** Four thresholds with sensitivity, specificity, PPV, NPV, now read off a calibrated score |
 | Integrate into the PPI application and test it | **Not done.** Needs the other team |
 | Presentation slides | **Drafted**, 16 slides, link in the memory note; not yet reviewed |
 | Teaser video, 1 to 2 minutes | **Not started.** Needs the application running |
@@ -54,13 +64,16 @@ uses no saliency method at all.
 2. **The LaTeX report**, if the course really requires that format. Check before converting.
 3. **Analysis rigour, which is worth more than another experiment at this point**: a nested
    protocol for the headline so the quoted number is not selection-optimistic, patient-level
-   bootstrap intervals, a subgroup breakdown by BI-RADS, density and age, and the repository's
-   first tests. There are none.
+   bootstrap intervals, a subgroup breakdown by BI-RADS, density and age, a decision curve, and
+   the repository's first tests. There are none. The expected calibration error that used to be on
+   this list is now measured, in §8.
 4. **A jointly trained multimodal model**, the one modelling idea a reader has asked for that has
    never been measured. Frozen features concatenated already tie with probability averaging at
    p = 0.87, so expect it to lose, but it is untested.
-5. The six items left in `stage5-improvements.md` §8, in that order. After five consecutive
-   refusals my expectation for all of them is low.
+5. The five items left in `stage5-improvements.md` §10, in that order. After eleven refusals my
+   expectation for all of them is low, and note that §9.3 re-costed the English translations from
+   "under an hour" to half a day plus an audit: the nodal scrub is Romanian-only, so a naive
+   English arm would be unscrubbed and would score a paraphrase of the label.
 
 **The thing that would actually help is not on that list: more breasts.** Five independent results
 now point at the cohort size rather than at the model. The routes are the adipose sibling collection

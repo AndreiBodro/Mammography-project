@@ -1069,6 +1069,59 @@ larger cohort it is the one to test first. Reproduce with
 `python -m src.probe_calibration`.
 
 
+#### Calibrating the output, which is the fix that is adopted
+
+The subsection above calibrates a *branch* and cannot quite justify itself, because calibrating one
+input of an average reorders the average and so has to win a significance test it loses. There is a
+second place to put the same correction, and it turns out to be both the better-motivated one and
+the one the deliverable needs: on the **fused score itself**.
+
+**The problem this exposes was invisible to every metric the project reports.** ROC-AUC and PR-AUC
+depend only on the order of the scores. Neither can see whether the number is a probability, and
+for a system that writes a threshold into a deployment bundle and shows a figure to a clinician,
+that is the property that matters. Measured over the same 25 folds, the adopted pipeline's fused
+score has a **calibration slope of 5.90** against a perfect 1.0, an expected calibration error of
+**0.204**, and a mean predicted probability of **0.467** against an observed prevalence of 0.377.
+The scores are compressed into a narrow band and they over-state risk by nine points. This is the
+scale mismatch of the previous subsection seen from the other end: averaging two probabilities
+produces something systematically shrunk toward the middle.
+
+**Why this version can be adopted when the branch-level one could not.** A Platt map on the final
+score is strictly monotone, so it cannot reorder breasts, so ROC-AUC and PR-AUC are unchanged *by
+construction*. There is no significance test to lose. `src.calibration` asserts the invariant
+rather than assuming it: all 25 folds come out bit-identical on both ranking metrics. The rule for
+adoption was fixed before the run, on the criterion the change is actually for: adopt if the Brier
+score improves at p < 0.05 paired over the 25 folds, the slope moves toward 1 and the calibration
+error falls.
+
+| Fused score, same 25 folds | Brier | ECE | Slope | Mean predicted | PR-AUC |
+| --- | --- | --- | --- | --- | --- |
+| Adopted pipeline, as measured above | 0.2129 | 0.204 | 5.90 | 0.467 | 0.7681 |
+| **Recalibrated output** | **0.1785** | **0.121** | **2.17** | **0.377** | **0.7681** |
+
+The Brier score improves by 0.0344, **better on 25 of 25 folds, p < 0.00001**, and the mean
+predicted probability lands on the observed prevalence to three decimals. The rule is met and the
+change is adopted into `src.export_model`, which writes a slope and an intercept into the
+deployment bundle. **The quoted headline is unchanged at PR-AUC 0.768**, which is the point: this
+is the first change the project has adopted that improves the deliverable without touching the
+number it reports.
+
+Three things are worth keeping from it. First, **branch-level calibration barely improves the
+fused score's calibration**, slope 4.58 and ECE 0.180, which confirms by measurement that
+calibrating an input of an average does not calibrate the average. Second, the best-calibrated
+construction measured is the calibrated probe with a calibrated output, slope 1.39, and it is still
+not adopted, because it would change the ranking for a PR-AUC difference of 0.005 at p = 0.63.
+Third, accuracy and F1 at a **fixed 0.5 threshold** get worse, by 0.053 and 0.153, and that is not
+a cost: calibration correctly shrinks scores toward the base rate, so 0.5 stops being a sensitive
+cut, and the bundle's own 90%-sensitivity threshold moves with it from 0.450 to 0.263. Since the
+ranking is identical, the two pipelines select exactly the same breasts at any matched sensitivity.
+What the drop really shows is that the accuracy, precision, recall and F1 columns this report has
+printed at a 0.5 cut since §4.6 were never meaningful for an uncalibrated model.
+
+The full account, including the audit of where the calibrator may be fitted cheaply, is
+`documentation/stage5-improvements.md` §8. Reproduce with `python -m src.calibration`.
+
+
 ### 5.7 Responding to the stage-4 presentation, and the branch it opened
 
 Four observations came out of presenting the above. The saliency ones are answered in §5.5; the
