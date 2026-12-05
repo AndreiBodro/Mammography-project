@@ -1223,6 +1223,47 @@ down. The one-view limitation therefore stands, with no cheap fix inside this co
 remaining routes are a request to the collection's authors for decoded reconstructions or the
 adipose sibling collection, both of which are the same category as "more breasts".
 
+#### In-domain pretraining, and the end of the representation idea
+
+Both branches run on the oldest representation available for their modality, and §5.6 and the
+stage-5 work have now tried three ways to replace them. DINOv2 and three Romanian or multilingual
+sentence encoders all lost, but each of those tested a *better* backbone rather than a *closer*
+one. The collection leaves 352 same-scanner mammograms unused, carrying BI-RADS, density and
+malignancy labels that say nothing about the axilla, so the closer backbone could be built.
+
+Only 227 of those images are usable without an argument: the rest belong to patients who also have
+a cohort breast, and a backbone that has seen a test patient's contralateral side is a transduction
+this project refuses elsewhere. The 227 come from 132 patients that share nobody with the cohort,
+which makes the comparison clean. What they do not share is the population. The pretraining pool is
+146 benign, 78 healthy and 3 malignant breasts, mostly BI-RADS 1 and 2; the cohort is 114 malignant
+breasts, 95 of them BI-RADS 5.
+
+Two arms were run. The first only recomputes the backbone's BatchNorm running statistics on the
+in-domain images, changing no weight, which asks whether ImageNet's activation statistics are
+simply wrong for mammograms. The second additionally fine-tunes `layer4` and three binary heads on
+the auxiliary labels for 30 epochs. The auxiliary task demonstrably learned: training loss fell
+from 0.655 to 0.095 and on held-out patients the heads reached AUC 0.714 for mass present and 0.731
+for benign against healthy.
+
+| Frozen features, same folds | ROC-AUC | PR-AUC | vs ImageNet | p |
+| --------------------------- | ------- | ------ | ----------- | - |
+| ImageNet ResNet-50 (adopted) | 0.694 | 0.672 | | |
+| BatchNorm adaptation | 0.656 | 0.621 | -0.050, 6/25 | 0.017 |
+| fine-tuned `layer4` | 0.540 | 0.480 | **-0.192, 2/25** | < 0.0001 |
+
+Fine-tuning takes the branch into the calibrated null band, and fused with text it reaches 0.590
+against 0.765 and wins on 1 of 25 folds. There is no early-stopping point concealed in that: one
+epoch returns -0.156 and thirty return -0.192, so the damage grows monotonically with the amount
+of pretraining. The learning of the auxiliary task is
+what destroys the features, which is the whole result.
+
+The BatchNorm arm is the more informative half, because it used no labels and still lost 0.050.
+Even the activation statistics of 227 mostly normal dense breasts are a worse match for this cohort
+than ImageNet's. What is refused here is therefore not in-domain pretraining as an idea but
+in-domain pretraining *on the images this collection leaves over*, which are too few and drawn from
+the wrong end of the BI-RADS scale. Three attempts at a better representation have now failed, and
+the conclusion the project draws is that the representation is not what limits this model.
+
 ### 5.8 Limitations
 
 Stated as plainly as §4.7, and the first two are structural rather than fixable by better

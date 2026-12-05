@@ -18,10 +18,11 @@ English translations and tomosynthesis reconstructions the pipeline ignores.
 Three things came out of that audit and all three are measured here. The biopsy histopathology
 produced the most uncomfortable result of the project so far: two columns copied off a spreadsheet
 are statistically indistinguishable from the image branch. Tumour size, pulled out of the report
-prose, was refused. And the tomosynthesis that stood first in the queue turned out to be
-unreadable: the files publish a 425 x 266 preview and keep the reconstruction in a vendor private
-block, and feeding that preview as a second view costs a tenth of a point of PR-AUC. The adopted
-pipeline is unchanged by all three.
+prose, was refused. The tomosynthesis that stood first in the queue turned out to be unreadable:
+the files publish a 425 x 266 preview and keep the reconstruction in a vendor private block, and
+feeding that preview as a second view costs a tenth of a point of PR-AUC. And in-domain
+pretraining, the last representation idea the project had, takes the image branch to chance. The
+adopted pipeline is unchanged by all four.
 
 ---
 
@@ -406,24 +407,113 @@ belongs with the two other questions already queued for dr. Roman; or the adipos
 collection, which is a licence question. Both are the same category as "more breasts", which three
 separate results in this project now point at.
 
-## 6. The queue, ranked, with what each would cost
+## 6. In-domain pretraining, the last of the representation ideas
+
+The queue's next item, and the one that had the clearest reasoning behind it. The image branch runs
+on ImageNet-supervised ResNet-50 features. §2 of `presentation-followup.md` swapped them for DINOv2
+and lost 0.053, but that tested a **better** backbone, not a **closer** one, and left the obvious
+alternative untried: 352 mammograms from the same scanner sit on disk unused, carrying BI-RADS,
+density and malignancy labels that have nothing to do with the axilla.
+
+### 6.1 What can honestly be pretrained on
+
+Of those 352 images, 120 belong to patients who also have a cohort breast, usually the
+contralateral side. A backbone that has seen a test patient's other breast is a transduction this
+project has refused elsewhere, and a further 5 have no metadata row, so pretraining uses only the
+**227 images from 132 patients that share no patient with the cohort**. That makes the comparison clean: the backbone has never seen a
+cohort patient in any form, so it can be frozen afterwards and compared with the ImageNet backbone
+with no leakage argument to make at all. The larger 352-image version would need that argument and
+was not run.
+
+The restriction that matters more is not the count. It is who those breasts are:
+
+| | Pretraining pool | Adenopathy cohort |
+| --- | ---------------- | ----------------- |
+| classification | 146 benign, 78 healthy, 3 malignant | 114 malignant |
+| BI-RADS | 104 at 2, 78 at 1, 40 at 4, 5 at 5 | 95 at 5, 19 at 4 |
+
+The auxiliary task is therefore "is this dense breast normal", asked of mostly normal breasts,
+while the target is "does this malignant breast have nodal spread". Written down before the run:
+the transfer that could plausibly survive that gap is low-level, meaning texture, intensity
+distribution and scanner, and the discriminative direction almost certainly does not.
+
+### 6.2 Two arms, because they are two different claims
+
+`bn_adapt` recomputes the backbone's BatchNorm running statistics on the in-domain images and
+changes no weight at all. No labels, no backward pass, seconds of compute. It isolates one
+question: are ImageNet's activation statistics simply wrong for mammograms?
+
+`finetune` additionally trains `layer4` and three binary heads (mass present, composition D,
+benign against healthy) for 30 epochs. Earlier blocks stay frozen and in eval mode, which keeps
+the memory inside a GTX 1080 and keeps the frozen-backbone BatchNorm bug from reappearing by
+accident. Here the BatchNorm update is deliberate, confined to this module and measured.
+
+Both are scored the way every representation in this project is scored: frozen features, mean
+pooled per breast, the probe at C = 0.01, the same 25 folds, paired against the ImageNet arm
+recomputed in the same run. That arm returned PR-AUC 0.672 against its documented 0.670, which is
+the check that makes the rest of the table readable.
+
+### 6.3 The auxiliary task learned, and that is the finding
+
+The prerequisite was checked first, because a null downstream means nothing if the pretraining
+never learned anything. Training loss fell from 0.655 to 0.095 and on a held-out fifth of the
+pretraining patients the heads reached AUC 0.714 for mass present, 0.731 for benign against
+healthy and 0.564 for density. Modest, honestly overfit, but real.
+
+| Arm | ROC-AUC | PR-AUC | vs ImageNet | Folds better | p |
+| --- | ------- | ------ | ----------- | ------------ | - |
+| **ImageNet (adopted)** | **0.694** | **0.672** | | | |
+| `bn_adapt` | 0.656 | 0.621 | -0.050 | 6/25 | 0.017 |
+| `finetune` | 0.540 | 0.480 | **-0.192** | 2/25 | < 0.0001 |
+
+Fused with text: ImageNet 0.765, `bn_adapt` 0.712 (-0.052, 5/25, p = 0.012) and `finetune` 0.590
+(-0.174, better on **1 of 25 folds**, p < 0.0001).
+
+### 6.4 Verdict
+
+**Refused, and it is the clearest negative result in the project.** Fine-tuning on in-domain
+images does not merely fail to help, it takes the branch to ROC 0.540, inside the calibrated null
+band of 0.513 ± 0.087. The features ImageNet supplies are degraded by 30 epochs on 181 images of
+mostly normal breasts, and what replaces them answers a question the cohort never asks.
+
+There is no early-stopping point hiding in there. The same code at one epoch returns -0.156 and at
+thirty returns -0.192, so the damage is monotone in how much pretraining is done.
+
+`bn_adapt` is the more interesting half, because it needed no labels and still lost 0.050. Even
+the *activation statistics* of 227 mostly-normal dense breasts are a worse match for this cohort
+than ImageNet's are. That is the sharpest statement this project can make about its own
+population: the breasts the pipeline does not use are not the same kind of breast as the ones it
+does.
+
+**What this does not refuse** is in-domain pretraining as an idea. It refuses in-domain
+pretraining *on the images this collection leaves over*, which are too few and drawn from the
+wrong end of the BI-RADS scale. Testing the idea properly needs mammograms of the same population,
+which is the same request as more breasts, now pointed at by five separate results.
+
+It also closes a line of enquiry. Three attempts have now been made to improve the model by
+improving its representation: DINOv2, three Romanian and multilingual text encoders, and in-domain
+pretraining. All three lost, two of them significantly. The representation is not what is holding
+this model back.
+
+## 7. The queue, ranked, with what each would cost
 
 Nothing below has been run. The ranking is by expected gain per unit of effort, given that the
-bottleneck is representation quality and input, not estimator choice. Two items have left this
-list since it was written. Numeric extraction from the reports was item 6 until its screen came
-back strong enough to promote, and tomosynthesis was item 1; both were run and both were refused,
-in §4 and §5.
+The ranking is by expected gain per unit of effort. Three items have left this list since it was
+written, all of them refused: numeric extraction from the reports in §4, tomosynthesis in §5 and
+in-domain pretraining in §6. The heading of this section used to say the bottleneck was
+representation quality and input. §6 has now closed the representation half of that, three times
+over, so what remains below is about input and about estimator, and the ranking should be read as
+less confident than it was.
 
 | # | Candidate | Why it might work | Cost |
 | - | --------- | ----------------- | ---- |
-| 1 | **In-domain pretraining on all 494 images** | 352 same-scanner images are unused and carry BI-RADS, density and malignancy labels; multi-task or self-supervised, this is the domain answer to "a smarter embedding" that DINOv2 did not test | one GPU afternoon |
-| 2 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
-| 3 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
-| 4 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
-| 5 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
-| 6 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
-| 7 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
-| 8 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
+| 1 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
+| 2 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
+| 3 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
+| 4 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
+| 5 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
+| 6 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
+| 7 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
 Alongside the modelling, three things would strengthen the result without moving the mean, which is
 the honest use of a cohort that cannot resolve 0.02:
@@ -436,18 +526,19 @@ the honest use of a cohort that cannot resolve 0.02:
 
 The repository also still has zero tests.
 
-## 7. What will not be retried
+## 8. What will not be retried
 
 Refused on a paired test over the shared folds, and not to be reopened without new data:
 
 1536px input, max pooling, the frozen probe as the fused branch, the 288-configuration text search,
 bicubic resampling, DINOv2, three Romanian and multilingual text encoders, the coded tumour
 descriptors, the `nomogram` and `full` pathology arms, tumour size extracted from the reports in
-all four of its readings, and now the tomosynthesis previews, alone, added everywhere, and added
-only where a second view was missing. Feature-level fusion matches late
+all four of its readings, the tomosynthesis previews, alone, added everywhere, and added only
+where a second view was missing, and now in-domain pretraining, both as BatchNorm adaptation and
+as a fine-tune of `layer4`. Feature-level fusion matches late
 fusion at p = 0.87 and is not adopted for that reason rather than for a bad score.
 
-## 8. Reproducing this stage
+## 9. Reproducing this stage
 
 ```bash
 cd software-solution/ai
@@ -460,11 +551,21 @@ python -m src.size_baseline --fusion        # the screen, the four arms and ever
 
 python -m src.fetch_tomo --cohort           # 5.0 GB of DICOM read, 218 previews kept, volumes deleted
 python -m src.tomo_probe --fusion           # the four arms of §5.2, in a cache of their own
+
+python -m src.indomain --epochs 30 --fusion # the two arms of §6.3, in a cache of their own
 ```
 
+`src.indomain` is the only module here that trains anything, and it pins `cudnn.deterministic`,
+disables cuDNN benchmarking and seeds the dataloader workers. Without those three lines two runs
+with the same seed returned held-out AUCs of 0.714 and 0.675 and fused scores of 0.589 and 0.602,
+which did not move the verdict but is not a number worth quoting to three decimals. With them, two
+consecutive runs are byte-identical. `src.image_baseline` does not set them, so the trained image
+branch carries the same small uncertainty, which is worth knowing when its 0.605 is compared with
+anything.
+
 Results land in `artifacts/pathology_metrics.json`, `artifacts/size_metrics.json` and
-`artifacts/tomo_metrics.json`, which hold all 25 per-fold values for every row of §3.4, §4.3 and
-§5.2, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
+`artifacts/tomo_metrics.json` and `artifacts/indomain_metrics.json`, which hold all 25 per-fold
+values for every row of §3.4, §4.3, §5.2 and §6.3, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
 most 41 columns, and the image branch enters only as its committed out-of-fold predictions. The
-tomosynthesis probe does one forward pass per image, so it takes minutes rather than the 45 of a
-trained run.
+tomosynthesis probe does one forward pass per image. Only the last trains anything, and 30 epochs
+over 181 images at 768px is about ten minutes on a GTX 1080.

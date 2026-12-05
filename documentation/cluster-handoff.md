@@ -312,7 +312,7 @@ python -c "from src import cohort, text_baseline; c = cohort.build(collections=(
 > That conclusion survived stage 5, but stage 5 also found it was answering the wrong question:
 > the pipeline was reading about fifteen of `metadata.csv`'s 49 columns and 142 of the 494
 > mammograms on disk. **More columns and more views of the breasts we already have** is the same
-> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §6
+> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §7
 > ranks what is left, with the cost of each. If a number has to move, that queue and the adipose
 > licence are the honest routes.
 >
@@ -674,6 +674,39 @@ breasts that carry all of them, in a cache of its own under `data/processed_tomo
   answering it.
 
 `pydicom` is now a declared dependency, used only by `src.fetch_tomo`.
+
+**In-domain pretraining, refused (2026-12-05).** `python -m src.indomain --epochs 30 --fusion`
+pretrains the backbone on the mammograms the cohort does not use, then freezes it and scores it
+like any other representation. Use only the **227 images from 132 patients that share no patient
+with the cohort**: of the other 125, 120 belong to cohort patients, usually the contralateral
+breast, and a backbone that has seen a test patient's other side is a transduction this project
+refuses elsewhere, while 5 have no metadata row at all.
+
+- ImageNet 0.672 PR-AUC, BatchNorm adaptation 0.621 (**-0.050, 6/25, p = 0.017**), fine-tuned
+  `layer4` 0.480 (**-0.192, 2/25, p < 0.0001**, and ROC 0.540, inside the null band). Fused with
+  text: 0.765, 0.712, 0.590, the last better on 1 of 25 folds.
+- The auxiliary task *did* learn, which is the point rather than an excuse: loss 0.655 to 0.095,
+  held-out AUC 0.714 for mass present and 0.731 for benign against healthy. Learning it is what
+  degraded the features.
+- No early-stopping point exists: one epoch is -0.156, thirty is -0.192.
+- The pretraining pool is 146 benign, 78 healthy, 3 malignant, mostly BI-RADS 1 and 2. The cohort
+  is 114 malignant, 95 of them BI-RADS 5. That mismatch, not the idea, is what failed.
+- BatchNorm is updated deliberately here and only here. The frozen-backbone BatchNorm bug above is
+  the accidental version of the same thing; `src.indomain` keeps the frozen blocks in eval mode so
+  it cannot recur.
+
+Three representation ideas have now been refused: DINOv2, the Romanian and multilingual text
+encoders, and this. Stop proposing better embeddings.
+
+**A trap this turned up, which applies to every trained run here.** `torch.manual_seed` alone does
+not make a training run repeatable on this box: cuDNN benchmarks its convolution algorithms and
+the fastest backward kernels accumulate non-deterministically. Two runs of `src.indomain` with the
+same seed gave held-out AUCs of 0.714 and 0.675 and fused scores of 0.589 and 0.602. The verdict
+never moved, but the digits did. `src.indomain.make_deterministic` pins `cudnn.deterministic`,
+turns off `cudnn.benchmark` and seeds the dataloader workers, after which two consecutive runs are
+byte-identical. **`src.image_baseline` does not do this**, so every trained image number in this
+project, 0.605 included, carries that small uncertainty. The frozen probes were always exact,
+which is why everything else reproduces.
 
 ### Step 4 — Report the numbers
 
