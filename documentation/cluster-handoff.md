@@ -698,6 +698,24 @@ refuses elsewhere, while 5 have no metadata row at all.
 Three representation ideas have now been refused: DINOv2, the Romanian and multilingual text
 encoders, and this. Stop proposing better embeddings.
 
+**The axillary crop, refused, but it proved something (2026-12-05).** `python -m src.axilla_probe
+--fusion` crops to the axillary corner before the downsample, so the 768px input is spent on the
+region the saliency work points at. Four arms on identical folds, each in a cache of its own under
+`data/processed_axilla`. The uncropped control came out byte for byte identical to the adopted
+1024px cache and scored the documented 0.670, which is what makes the rest readable.
+
+- whole 0.670, axillary third 0.638 (**-0.032, 10/25, p = 0.353**), breast minus that corner
+  0.517 (-0.153, 2/25, p < 0.0001), axillary half 0.496 (-0.174, 4/25, p < 0.0001).
+- **Nothing beats the whole image, so the change is refused**, but about a ninth of the frame
+  carries everything the branch uses and the complement does not. That is Grad-CAM's conclusion
+  reached without a saliency method, which is worth more than either route alone.
+- The crop raises magnification as well as narrowing the field of view; the two cannot be
+  separated in this design. The half crop being worse than both neighbours is unexplained and is
+  recorded as unexplained.
+- Where this points: an annotated axilla, or a higher-resolution acquisition of that corner, is
+  where the next real gain in this branch would come from. That is a data request, not an
+  experiment.
+
 **A trap this turned up, which applies to every trained run here.** `torch.manual_seed` alone does
 not make a training run repeatable on this box: cuDNN benchmarks its convolution algorithms and
 the fastest backward kernels accumulate non-deterministically. Two runs of `src.indomain` with the

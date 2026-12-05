@@ -20,9 +20,10 @@ produced the most uncomfortable result of the project so far: two columns copied
 are statistically indistinguishable from the image branch. Tumour size, pulled out of the report
 prose, was refused. The tomosynthesis that stood first in the queue turned out to be unreadable:
 the files publish a 425 x 266 preview and keep the reconstruction in a vendor private block, and
-feeding that preview as a second view costs a tenth of a point of PR-AUC. And in-domain
-pretraining, the last representation idea the project had, takes the image branch to chance. The
-adopted pipeline is unchanged by all four.
+feeding that preview as a second view costs a tenth of a point of PR-AUC. In-domain pretraining,
+the last representation idea the project had, takes the image branch to chance. And cropping to
+the axilla does not win either, but it shows that about a ninth of the image carries everything
+the branch is using. The adopted pipeline is unchanged by all five.
 
 ---
 
@@ -495,25 +496,107 @@ improving its representation: DINOv2, three Romanian and multilingual text encod
 pretraining. All three lost, two of them significantly. The representation is not what is holding
 this model back.
 
-## 7. The queue, ranked, with what each would cost
+## 7. Cropping to the axilla, and what the crop proved instead
+
+The one input change this project's own measurements argued for, and the last queue item with a
+real argument behind it. Three results pointed at it. The saliency work found the branch putting
+more attention in the upper-left corner than the tissue distribution explains, +0.138 on 99 of 114
+MLO images, and found that where it looks is unrelated to where the tumour is. Resolution is the
+only thing that has ever improved this branch, 768px beating 384px by +0.055. And a lymph node is
+a 5 to 15mm structure that a whole-breast downsample to 768px renders in a handful of pixels.
+
+### 7.1 The design, and its confound
+
+After laterality standardisation the chest wall is the left edge and, in an MLO view, the top of
+the frame is superior, so the axilla is the upper-left corner. The crop is taken **before** the
+downsample, from the published 3328 x 4096 image, so the pixels that survive are real rather than
+upsampled from a cache.
+
+The crop is defined for MLO only. A CC view is a cranio-caudal projection in which the axilla
+essentially does not appear and the vertical axis runs medial to lateral, so its "upper-left" is
+not the axilla and not anything else either. 114 of the cohort's 142 images are MLO and are
+cropped; the other 28 pass through whole in every arm. Both arms therefore hold the same images
+and the same breasts, the folds are identical, and the only difference is what the MLO pixels
+show.
+
+The confound is worth stating before the numbers rather than after. Cropping to a ninth of the
+area and resizing to the same square raises magnification as well as narrowing the field of view,
+so an arm that wins has won on both at once and this design cannot separate them. That is the
+opposite trade from the 1536px experiment, which held the field of view fixed and raised the
+resolution, and lost 0.073.
+
+Four arms. `whole` is the pipeline as it runs today and exists to be reproduced. `axilla_third`
+takes the upper-left third in each dimension, the same region the saliency measurement used, and
+`axilla_half` the upper-left half. `breast_complement` takes what `axilla_third` discards, and it
+is the arm that makes the experiment worth running: if the axillary crop beats the whole image,
+its complement should not.
+
+### 7.2 Results
+
+The control first, because it is the precondition. The `whole` arm's cache came out **byte for
+byte identical** to the adopted 1024px cache, and it scored PR-AUC 0.670 against the documented
+0.670. Everything below is therefore measured against a reproduction of the real pipeline rather
+than against a near miss.
+
+| Arm | Share of the frame | ROC-AUC | PR-AUC | vs `whole` | Folds better | p |
+| --- | ------------------ | ------- | ------ | ---------- | ------------ | - |
+| **`whole`** | all of it | **0.692** | **0.670** | | | |
+| `axilla_third` | about 1/9 | 0.690 | 0.638 | -0.032 | 10/25 | **0.353** |
+| `breast_complement` | about 4/9 | 0.558 | 0.517 | -0.153 | 2/25 | < 0.0001 |
+| `axilla_half` | about 1/4 | 0.547 | 0.496 | -0.174 | 4/25 | < 0.0001 |
+
+Fused with text: `whole` 0.763, `axilla_third` 0.734 (-0.029 on 14 of 25 folds, p = 0.51),
+`axilla_half` 0.635 and `breast_complement` 0.620, the last two at p = 0.0002 and p < 0.0001.
+
+### 7.3 Verdict
+
+**Refused as a change, and the adopted pipeline is unchanged.** Nothing beats the whole image and
+the best crop is 0.032 below it.
+
+**But the first row is the result.** `axilla_third` throws away about 89% of the image and loses
+nothing that this cohort can detect: ROC 0.690 against 0.692, PR -0.032 at p = 0.353, better on
+10 folds of 25. Its complement, which keeps four times as much of the breast and discards only
+the corner, loses 0.153 at p < 0.0001. The signal the image branch uses is concentrated in the
+axillary corner, and **this says so without using a saliency method at all**. Stage 4's Grad-CAM
+result and this one are independent routes to the same conclusion, which is worth more than either
+alone, since the saliency work carried the caveat that two defensible linear readouts disagreed
+about where the evidence was at a median Spearman of 0.340.
+
+One row resists explanation and is reported rather than smoothed. `axilla_half` at 0.496 is worse
+than both the tighter crop above it and the whole image, which is not monotone in anything. Three
+candidate reasons, none of them tested: the magnification confound lands differently at 2x than at
+3x, the half crop takes in the pectoral muscle edge without taking in enough breast to compensate,
+or 25 folds at this cohort size simply cannot order arms that sit within 0.1 of each other. The
+project's own measured selection optimism is +0.023 and the fold-to-fold standard deviations here
+are near 0.10, so the third reason is sufficient on its own.
+
+**What this does not license.** It does not mean the model should be fed only the axilla, because
+that arm did not win. It means the evidence is there, which is a statement about the data rather
+than about the architecture, and the practical consequence is for whoever gets more breasts: an
+annotated axilla, or a higher-resolution acquisition of that corner, is where the next real gain
+in this branch would come from.
+
+## 8. The queue, ranked, with what each would cost
 
 Nothing below has been run. The ranking is by expected gain per unit of effort, given that the
-The ranking is by expected gain per unit of effort. Three items have left this list since it was
-written, all of them refused: numeric extraction from the reports in §4, tomosynthesis in §5 and
-in-domain pretraining in §6. The heading of this section used to say the bottleneck was
-representation quality and input. §6 has now closed the representation half of that, three times
-over, so what remains below is about input and about estimator, and the ranking should be read as
-less confident than it was.
+The ranking is by expected gain per unit of effort. Four items have left this list since it was
+written, all of them refused: numeric extraction from the reports in §4, tomosynthesis in §5,
+in-domain pretraining in §6 and the axillary crop in §7. The heading of this section used to say the bottleneck was
+representation quality and input. §6 closed the representation half of that three times over, and §5 and §7
+closed the two best input ideas, so the ranking below should be read as considerably less
+confident than when it was written. One candidate not on the list is the only one a reader has
+asked for since: a **jointly trained multimodal model**, one network over pixels and text with the
+fusion learned rather than fixed. Feature-level concatenation of frozen embeddings already matches
+late fusion at p = 0.87, so the expectation is low, but it has not been measured.
 
 | # | Candidate | Why it might work | Cost |
 | - | --------- | ----------------- | ---- |
-| 1 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
-| 2 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
-| 3 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
-| 4 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
-| 5 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
-| 6 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
-| 7 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
+| 1 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
+| 2 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
+| 3 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
+| 4 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
+| 5 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
+| 6 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
 Alongside the modelling, three things would strengthen the result without moving the mean, which is
 the honest use of a cohort that cannot resolve 0.02:
@@ -526,7 +609,7 @@ the honest use of a cohort that cannot resolve 0.02:
 
 The repository also still has zero tests.
 
-## 8. What will not be retried
+## 9. What will not be retried
 
 Refused on a paired test over the shared folds, and not to be reopened without new data:
 
@@ -534,11 +617,11 @@ Refused on a paired test over the shared folds, and not to be reopened without n
 bicubic resampling, DINOv2, three Romanian and multilingual text encoders, the coded tumour
 descriptors, the `nomogram` and `full` pathology arms, tumour size extracted from the reports in
 all four of its readings, the tomosynthesis previews, alone, added everywhere, and added only
-where a second view was missing, and now in-domain pretraining, both as BatchNorm adaptation and
-as a fine-tune of `layer4`. Feature-level fusion matches late
+where a second view was missing, in-domain pretraining both as BatchNorm adaptation and as a
+fine-tune of `layer4`, and now the axillary crop in all three of its framings. Feature-level fusion matches late
 fusion at p = 0.87 and is not adopted for that reason rather than for a bad score.
 
-## 9. Reproducing this stage
+## 10. Reproducing this stage
 
 ```bash
 cd software-solution/ai
@@ -553,6 +636,7 @@ python -m src.fetch_tomo --cohort           # 5.0 GB of DICOM read, 218 previews
 python -m src.tomo_probe --fusion           # the four arms of §5.2, in a cache of their own
 
 python -m src.indomain --epochs 30 --fusion # the two arms of §6.3, in a cache of their own
+python -m src.axilla_probe --fusion         # the four arms of §7.2, four caches of their own
 ```
 
 `src.indomain` is the only module here that trains anything, and it pins `cudnn.deterministic`,
@@ -564,8 +648,9 @@ branch carries the same small uncertainty, which is worth knowing when its 0.605
 anything.
 
 Results land in `artifacts/pathology_metrics.json`, `artifacts/size_metrics.json` and
-`artifacts/tomo_metrics.json` and `artifacts/indomain_metrics.json`, which hold all 25 per-fold
-values for every row of §3.4, §4.3, §5.2 and §6.3, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
+`artifacts/tomo_metrics.json`, `artifacts/indomain_metrics.json` and
+`artifacts/axilla_metrics.json`, which hold all 25 per-fold values for every row of §3.4, §4.3,
+§5.2, §6.3 and §7.2, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
 most 41 columns, and the image branch enters only as its committed out-of-fold predictions. The
 tomosynthesis probe does one forward pass per image. Only the last trains anything, and 30 epochs
 over 181 images at 768px is about ten minutes on a GTX 1080.

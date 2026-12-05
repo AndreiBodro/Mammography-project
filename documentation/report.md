@@ -1264,6 +1264,39 @@ in-domain pretraining *on the images this collection leaves over*, which are too
 the wrong end of the BI-RADS scale. Three attempts at a better representation have now failed, and
 the conclusion the project draws is that the representation is not what limits this model.
 
+#### Cropping to the axilla, which refuses the change and confirms the finding
+
+The saliency work in §5.5 said the branch looks high in the frame and toward the chest wall, and
+resolution is the only intervention that has ever improved this branch. Together those argue for
+cropping to the axillary corner before the downsample, so that the 768px input is spent on the
+region where nodes are rather than on the whole breast. The crop is taken from the published
+3328 x 4096 image and applies to MLO views only, 114 of the cohort's 142 images; a CC projection
+does not contain the axilla, so those pass through whole in every arm and both arms hold the same
+breasts on the same folds.
+
+The control reproduced exactly: the uncropped arm's cache is byte for byte identical to the
+adopted one and scores the documented 0.670.
+
+| Arm | Share of frame | ROC-AUC | PR-AUC | vs whole | p |
+| --- | -------------- | ------- | ------ | -------- | - |
+| whole image (adopted) | all | 0.692 | 0.670 | | |
+| **axillary third** | about 1/9 | 0.690 | 0.638 | -0.032, 10/25 | **0.353** |
+| breast minus that corner | about 4/9 | 0.558 | 0.517 | -0.153, 2/25 | < 0.0001 |
+| axillary half | about 1/4 | 0.547 | 0.496 | -0.174, 4/25 | < 0.0001 |
+
+**The change is refused**, since nothing beats the whole image. The second row is the result all
+the same: discarding about 89% of the image loses nothing this cohort can detect, while discarding
+only the axillary corner and keeping four times as much breast costs 0.153. The evidence the image
+branch uses is concentrated in that corner, and this establishes it **without any saliency
+method**, which matters because §5.5's Grad-CAM result carried the caveat that two defensible
+linear readouts disagreed about where the evidence sat.
+
+Two honest qualifications. Cropping raises magnification as well as narrowing the field of view,
+so the arms cannot separate the two, and the half crop at 0.496 is worse than both the tighter
+crop and the whole image, which is not monotone in anything; with fold standard deviations near
+0.10 and a measured selection optimism of 0.023, this cohort may simply be unable to order arms
+that sit within 0.1 of each other.
+
 ### 5.8 Limitations
 
 Stated as plainly as §4.7, and the first two are structural rather than fixable by better
