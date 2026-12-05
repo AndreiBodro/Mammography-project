@@ -312,7 +312,7 @@ python -c "from src import cohort, text_baseline; c = cohort.build(collections=(
 > That conclusion survived stage 5, but stage 5 also found it was answering the wrong question:
 > the pipeline was reading about fifteen of `metadata.csv`'s 49 columns and 142 of the 494
 > mammograms on disk. **More columns and more views of the breasts we already have** is the same
-> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §4
+> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §5
 > ranks what is left, with the cost of each. If a number has to move, that queue and the adipose
 > licence are the honest routes.
 >
@@ -622,6 +622,31 @@ worth putting to the collection's authors, is whether the values come from the c
 resection specimen.
 
 **Eleventh figure:** `python -m src.figures --only pathology`.
+
+**The second branch, refused (2026-12-05).** `python -m src.size_baseline --fusion` pulls the
+tumour's diameter out of the report prose, since size is the strongest classical nodal predictor
+and the one RDBMC does not publish as a column. 109 of 114 breasts yield a measurement, median
+35mm, and the positive rate climbs 27.8% / 38.9% / 45.9% across tertiles. It still loses:
+**-0.038 PR-AUC against text alone, better on 9 of 25 folds, p = 0.034**, with every three-way
+combination below the adopted pipeline. A stricter extractor agrees at -0.033, so the verdict is
+about size rather than about one regex. `artifacts/size_metrics.json` holds the per-fold values.
+
+Three things in that run are worth carrying even though the branch failed.
+
+- **Sentence-level scrubbing is the wrong tool for a numeric feature.** `labels.scrub_nodal`
+  deletes whole sentences, and a Romanian report routinely puts the mass and the axilla in one, so
+  it deletes the tumour's size precisely for the breasts that have adenopathy: coverage falls to
+  71 of 114 and those 43 breasts are 53.5% positive against a 37.7% prevalence. The missingness
+  indicator would have been a label proxy. `labels.mentions_nodal` now exposes the same vocabulary
+  at clause level, which keeps 109 breasts and leaves the 5 without a size at 40.0%.
+- **The leak was smaller than it looked.** Redaction changes the extracted number for only 3 of
+  114 breasts, because a tumour is almost always larger than a node and the feature is a maximum.
+  The redaction is kept for defensibility, not for score: unredacted scores 0.613 against 0.619.
+- **`size_grade` is the second instance of a better branch making a worse fusion.** At ROC 0.695 it
+  beats `grade_only` at 0.677 standalone, yet fused it reaches 0.714 against grade's 0.749.
+
+Do not read §3's result as "cheap features match imaging". Grade does, at p = 0.44. Size does not:
+text + image beats text + size by **+0.113 PR-AUC on 22 of 25 folds, p < 0.0001**.
 
 ### Step 4 — Report the numbers
 

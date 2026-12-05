@@ -1165,6 +1165,36 @@ at a cost of roughly 45 minutes of GPU time per run against none at all.
 `documentation/stage5-improvements.md` is the full account and
 `documentation/figures/pathology.png` the figure.
 
+#### Tumour size, which the reports carry and the sheet does not
+
+The same audit raised a second candidate. Tumour diameter is the strongest classical predictor of
+nodal spread and RDBMC publishes no size column, but the reports state it in millimetres for 109 of
+the 114 breasts. The text branch reads those reports already, so the question is whether the
+magnitude adds anything to a bag of words in which `22` is a token like any other.
+
+Extraction has to avoid a trap. 118 of the measurement-bearing clauses in this cohort describe
+lymph nodes rather than the tumour, so a feature defined as the largest number of millimetres in
+the report can state the label instead of predicting it. The project's existing redaction deletes
+whole sentences, which is correct for bag-of-words input and wrong here: a Romanian report
+routinely puts the mass and the axilla in one sentence, so it removes the diameter exactly for the
+breasts that have adenopathy, leaving 71 of 114 breasts with a measurement and the 43 without one
+at 53.5% positive. The branch therefore drops clauses rather than sentences, which keeps 109
+breasts and leaves the 5 without a size at 40.0%, which is the prevalence.
+
+The positive rate climbs 27.8%, 38.9% and 45.9% across size tertiles, so the association is real.
+The branch still fails. Against text alone it costs **0.038 PR-AUC, better on 9 of 25 folds,
+p = 0.034**, every three-way combination is below the adopted pipeline, and a stricter extractor
+agrees at -0.033, so this is a verdict on tumour size rather than on one regular expression. The
+mechanism is the one §5.6 described for the coded mammographic fields: `mean` fusion is unweighted,
+so a branch hovering at the null drags the average down even when its own gradient is monotone.
+
+Two readings are worth keeping. Combining size with grade gives ROC 0.695, the best standalone
+tabular arm in the project, ahead of grade's own 0.677, and yet fused it reaches 0.714 against
+grade's 0.749: a better branch that makes a worse fusion, which §5.6 already recorded once for the
+calibrated probe. And the pathology result above should not be generalised. Grade matches the image
+branch at p = 0.44; size does not come close, the image branch beating it by **+0.113 PR-AUC on 22
+of 25 folds, p < 0.0001**.
+
 ### 5.8 Limitations
 
 Stated as plainly as §4.7, and the first two are structural rather than fixable by better

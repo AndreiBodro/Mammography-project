@@ -13,9 +13,12 @@ only.
 and the binding constraint was cohort size. That conclusion was right about *tuning* and wrong about
 *data*. An audit of what the project actually reads found that half of `metadata.csv` had never been
 opened, that 352 of the 494 mammograms on disk are never used, and that the collection publishes
-English translations and tomosynthesis reconstructions the pipeline ignores. The first of those has
-now been measured, and it produced the most uncomfortable result of the project so far: two columns
-copied off a spreadsheet are statistically indistinguishable from the image branch.
+English translations and tomosynthesis reconstructions the pipeline ignores.
+
+Two branches came out of that audit and both are measured here. The biopsy histopathology produced
+the most uncomfortable result of the project so far: two columns copied off a spreadsheet are
+statistically indistinguishable from the image branch. Tumour size, pulled out of the report prose,
+was refused. The adopted pipeline is unchanged by either.
 
 ---
 
@@ -58,7 +61,7 @@ columns because the branch was built for Romanian prose, the resolution because 
 and lost. The point is that the stage-4 conclusion, *more breasts rather than more tuning*, has a
 near neighbour nobody tested: **more columns and more views of the breasts we already have**.
 
-## 3. The improvement measured in this stage: biopsy histopathology as a branch
+## 3. The first branch measured in this stage: biopsy histopathology
 
 ### 3.1 Why this and not the thing stage 4 already refused
 
@@ -203,10 +206,123 @@ and that result stands. But any claim that the imaging pipeline is extracting so
 could not get from the pathology report now has a measured counterexample, and §5.8 of the report is
 updated accordingly.
 
-## 4. The queue, ranked, with what each would cost
+## 4. The second branch measured in this stage: tumour size out of the prose
+
+Queue item 6 below, promoted and run because the screen for it came back stronger than the ranking
+assumed. Tumour diameter is the strongest classical predictor of nodal spread and it is the one
+major predictor RDBMC does **not** publish as a column: the sheet codes shape, margin, quadrant and
+BI-RADS, but no size. It is in the reports, in millimetres, for almost every breast.
+
+The text branch already reads those reports, so the question is narrower than "does the text
+help". TF-IDF sees `22` as a token like any other and has no notion that 40 is larger than 22. This
+branch asks whether the **magnitude** adds anything the bag of words does not already carry.
+
+### 4.1 The extraction, and the trap it has to avoid
+
+Of the clauses in this cohort's reports that carry a measurement, 118 describe lymph nodes rather
+than the tumour: *"Adenopatie axilara dreapta de 42 mm"*, *"cea mai mare de 40mm ax lung"*, cortical
+thicknesses. A feature defined as "the largest number of millimetres in the report" can read those,
+and that number is not a predictor of the label so much as a statement of it.
+
+The project's existing redaction, `labels.scrub_nodal`, deletes whole sentences. That is right for
+bag-of-words input and wrong here, because a Romanian radiologist routinely describes the mass and
+the axilla in one sentence, so deleting the sentence deletes the tumour's diameter too. It deletes
+it selectively, which is the part that matters:
+
+| Reading of the text | Positive rate by size tertile | Coverage | Breasts with no size |
+| ------------------- | ----------------------------- | -------- | -------------------- |
+| **clause-redacted (the branch)** | **27.8% / 38.9% / 45.9%** | **109 of 114** | 5, at 40.0% positive |
+| lesion clauses only | 22.2% / 22.2% / 57.1% | 82 of 114 | 32, at 46.9% |
+| unredacted (not a candidate) | 27.8% / 38.9% / 44.7% | 110 of 114 | 4, at 50.0% |
+| sentence-scrubbed | 13.0% / 17.4% / 52.0% | 71 of 114 | 43, at **53.5%** |
+
+Sentence scrubbing leaves 43 breasts with no measurement at all and those 43 are 53.5% positive
+against a prevalence of 37.7%, so the missingness indicator would have been a label proxy. The
+branch therefore drops **clauses** that mention a node, using the same vocabulary through a shared
+`labels.mentions_nodal`, and the 5 breasts it leaves without a size are 40.0% positive, which is
+the prevalence.
+
+One honest correction to the screen that motivated this branch. An earlier reading of the same
+idea, with a simpler regex that did not understand `13/9,5mm` as two axes of one lesion, showed
+19% / 38% / 54%, and that looked like contamination by the nodal clauses. It was not. Redaction
+changes the extracted number for only **3 of 114 breasts**, because a tumour is almost always
+larger than a node and the feature is a maximum. The difference between the two screens was the
+regex, not the leak. The redaction stays, because a feature that *may* read a node size is not
+defensible whatever it scores, but it should not be credited with a gain it does not produce.
+
+### 4.2 Four arms, one primary endpoint, fixed before the run
+
+`size_only` is the branch. `t_stage` asks whether the clinical thresholds beat the raw diameter,
+since staging treats size as categorical. `size_grade` puts the two cheapest columns the project
+has found into one model. `lesion_clause` repeats the branch off the stricter extractor, so that a
+verdict is a verdict on tumour size rather than on one regex.
+
+The primary endpoint is **text + `size_only` against text alone**, paired over the 25 shared folds.
+The other eight comparisons are secondary, and a Bonferroni threshold over all nine is 0.0056. The
+expectation written down first was a small effect somewhere between BI-RADS, which lost, and grade,
+which did not.
+
+### 4.3 Results
+
+| Arm | Features | ROC-AUC | PR-AUC |
+| --- | -------- | ------- | ------ |
+| `size_grade` | 4 | **0.695 ± 0.110** | 0.635 ± 0.125 |
+| `lesion_clause` | 2 | 0.617 ± 0.107 | 0.480 ± 0.093 |
+| `size_only` | 2 | 0.589 ± 0.102 | 0.491 ± 0.090 |
+| `t_stage` | 4 | 0.524 ± 0.112 | 0.403 ± 0.057 |
+
+`size_only` sits inside the calibrated null band of 0.513 ± 0.087. Discretising into T categories
+destroys what little there is, which is the expected cost of throwing away a continuous scale on
+114 breasts.
+
+| Combination | PR-AUC | Against | Delta | Folds better | p |
+| ----------- | ------ | ------- | ----- | ------------ | - |
+| text alone | 0.693 | | | | |
+| text + image, adopted | 0.768 | | | | |
+| **text + `size_only`** (primary) | 0.655 | text | **-0.038** | 9/25 | 0.034 |
+| text + `lesion_clause` | 0.659 | text | -0.033 | 9/25 | 0.141 |
+| text + `t_stage` | 0.649 | text | -0.044 | 8/25 | 0.010 |
+| text + `size_grade` | 0.714 | text | +0.022 | 15/25 | 0.353 |
+| text + image + `size_only` | 0.705 | adopted | -0.063 | 6/25 | 0.003 |
+| text + image + `lesion_clause` | 0.701 | adopted | -0.067 | 5/25 | 0.0004 |
+| text + image + `t_stage` | 0.719 | adopted | -0.049 | 9/25 | 0.014 |
+| text + image + `size_grade` | 0.737 | adopted | -0.031 | 13/25 | 0.241 |
+
+Two diagnostics. The missingness indicator scores 0.472 alone, below chance, so it is noise rather
+than a hidden label; dropping it would raise the branch from 0.589 to 0.619, and it is kept anyway
+because the arms were fixed before the run and this is a reading rather than a tuning. And the
+unredacted column scores 0.613 against the redacted 0.619, confirming from the model side what the
+3-breast count showed from the data side: the redaction is a matter of defensibility, not of score.
+
+### 4.4 Verdict
+
+**Refused.** The primary endpoint is negative: handing the model the diameter costs 0.038 PR-AUC
+against text alone and wins on 9 folds of 25. Every three-way combination is worse than the adopted
+pipeline, two of them past the Bonferroni threshold. The strict extractor agrees with the loose one
+at -0.033, so the verdict is about tumour size and not about the regex.
+
+The mechanism is the one the coded mammographic fields already demonstrated. `mean` fusion is
+unweighted, so a branch hovering at the null drags the average down even when its own gradient is
+monotone. A 27.8% to 45.9% spread across tertiles is a real association and still not enough to
+carry a branch at this cohort size.
+
+`size_grade` is the uncomfortable row. At ROC 0.695 it is the best standalone tabular arm the
+project has produced, ahead of `grade_only` at 0.677, and fused it reaches 0.714, which is *worse*
+than grade alone fused at 0.749. A better branch that does not make a better fusion is exactly the
+pattern report §5.6 recorded for the calibrated probe, now seen a second time. Whatever size adds
+to grade in isolation, it subtracts once the probabilities are averaged with text.
+
+One difference from §3 worth stating plainly, because it would be easy to over-read that section.
+Grade matched the image branch at p = 0.44. Size does not come close: text + image beats
+text + `size_only` by **+0.113 PR-AUC on 22 of 25 folds, p < 0.0001**. The pathology result was
+never a general claim that cheap tabular features rival imaging. It was a claim about grade.
+
+## 5. The queue, ranked, with what each would cost
 
 Nothing below has been run. The ranking is by expected gain per unit of effort, given that the
-bottleneck is representation quality and input, not estimator choice.
+bottleneck is representation quality and input, not estimator choice. Numeric extraction from the
+reports was item 6 of this list until its screen came back strong enough to promote; it is now §4
+and it was refused.
 
 | # | Candidate | Why it might work | Cost |
 | - | --------- | ----------------- | ---- |
@@ -215,11 +331,10 @@ bottleneck is representation quality and input, not estimator choice.
 | 3 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
 | 4 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
 | 5 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
-| 6 | **Numeric extraction from the reports** | tumour size in millimetres is not a column in the sheet and is the strongest classical nodal predictor; TF-IDF sees "18" as a token rather than a magnitude | half a day of rules, then minutes |
-| 7 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
-| 8 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
-| 9 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; it becomes meaningful only after candidate 1 | one run, after 1 |
-| 10 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
+| 6 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
+| 7 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
+| 8 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; it becomes meaningful only after candidate 1 | one run, after 1 |
+| 9 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
 Alongside the modelling, three things would strengthen the result without moving the mean, which is
 the honest use of a cohort that cannot resolve 0.02:
@@ -232,23 +347,29 @@ the honest use of a cohort that cannot resolve 0.02:
 
 The repository also still has zero tests.
 
-## 5. What will not be retried
+## 6. What will not be retried
 
 Refused on a paired test over the shared folds, and not to be reopened without new data:
 
 1536px input, max pooling, the frozen probe as the fused branch, the 288-configuration text search,
 bicubic resampling, DINOv2, three Romanian and multilingual text encoders, the coded tumour
-descriptors, and now the `nomogram` and `full` pathology arms. Feature-level fusion matches late
+descriptors, the `nomogram` and `full` pathology arms, and now tumour size extracted from the
+reports, in all four of its readings. Feature-level fusion matches late
 fusion at p = 0.87 and is not adopted for that reason rather than for a bad score.
 
-## 6. Reproducing this stage
+## 7. Reproducing this stage
 
 ```bash
 cd software-solution/ai
 python -m src.pathology_baseline            # the three arms and the missingness diagnostic
 python -m src.pathology_baseline --fusion   # every fused comparison in §3.4
 python -m src.figures --only pathology      # the figure
+
+python -m src.size_baseline --show 12       # the extraction, printed per breast for auditing
+python -m src.size_baseline --fusion        # the screen, the four arms and every comparison in §4.3
 ```
 
-Results land in `artifacts/pathology_metrics.json`, which holds all 25 per-fold values for every row
-of §3.4, so the paired tests can be recomputed without a GPU and without the images.
+Results land in `artifacts/pathology_metrics.json` and `artifacts/size_metrics.json`, which hold all
+25 per-fold values for every row of §3.4 and §4.3, so the paired tests can be recomputed without a
+GPU and without the images. Neither run needs one: both branches are logistic regressions over at
+most 41 columns, and the image branch enters only as its committed out-of-fold predictions.

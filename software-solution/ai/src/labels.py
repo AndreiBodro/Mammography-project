@@ -315,6 +315,21 @@ _NODAL_ANY = re.compile(
 REDACTION = "[nodal statement removed]"
 
 
+def mentions_nodal(fragment: str) -> bool:
+    """Whether a fragment of report text speaks about the axilla or a lymph node.
+
+    The predicate :func:`scrub_nodal` applies to whole sentences, exposed so that a caller working
+    at a finer grain uses the *same* vocabulary rather than writing a second one that drifts from
+    it. Lymphovascular invasion is removed before the test for the reason given in
+    :func:`scrub_nodal`: it describes the primary tumour and is a legitimate predictor.
+
+    :mod:`src.size_baseline` needs the finer grain. A Romanian report routinely puts the mass and
+    the axilla in one sentence, so deleting the sentence deletes the tumour's size along with the
+    nodal statement, and it deletes it precisely for the breasts that have adenopathy.
+    """
+    return bool(_NODAL_ANY.search(_LVI.sub(" ", normalise(fragment))))
+
+
 def scrub_nodal(text: str, marker: str = REDACTION) -> str:
     """Remove every sentence that mentions the axilla or a lymph node.
 
