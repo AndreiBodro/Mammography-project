@@ -1,6 +1,10 @@
 # Handoff — MIRPR breast-cancer project, continuing on the UBB cluster
 
-**Written:** 2026-11-22 · **Revised:** 2026-11-29, after stage 4 closed
+> **Read [`NEXT-SESSION.md`](NEXT-SESSION.md) first.** It is one screen: current state, what is
+> done and still open, and what to do next. This file is the long record behind it, kept because
+> it holds the exact commands, the artifact paths and the reasoning behind every adopted choice.
+
+**Written:** 2026-11-22 · **Revised:** 2026-11-29, 2026-11-30 and 2026-12-05, through stage 5
 · **For:** a Claude Code session on the UBB GPU cluster
 · **Repo:** `LauraDiosan-CS/mirpr-2026-2027-mirpr-group-2`
 **Branch:** `feat/stage3-adenopathy-data` (35 commits ahead of `main`, pushed at `0c34df9` —

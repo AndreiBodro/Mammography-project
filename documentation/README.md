@@ -10,6 +10,7 @@
 
 | File | What it is |
 | ---- | ---------- |
+| [`NEXT-SESSION.md`](NEXT-SESSION.md) | **Start here.** One screen: where the project stands, what is done and not done against the stage-5 brief, what to do next and in what order, the constraints that bind every session, and the open questions for the clinician. |
 | [`adenopathy-research.md`](adenopathy-research.md) | Literature and method review for the axillary-adenopathy task: clinical mechanism, comparable prior work, model shortlist (image / MIL / text / tabular / fusion), the label-leakage audit, and the four design decisions it settled. Written while RDBMC data access is pending. |
 | [`DEMO.md`](DEMO.md) | Step-by-step script for demoing the above to the teacher. ~12 minutes, needs no data or GPU. Includes a live leakage/negation example and the questions to expect. **Stale: written before stage 3 produced any result.** |
 | [`stage3-plan.md`](stage3-plan.md) | Patient-level split fix and qualitative error examples for the earlier DMID pipeline. The split fix is implemented. |
