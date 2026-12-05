@@ -1195,6 +1195,34 @@ calibrated probe. And the pathology result above should not be generalised. Grad
 branch at p = 0.44; size does not come close, the image branch beating it by **+0.113 PR-AUC on 22
 of 25 folds, p < 0.0001**.
 
+#### Tomosynthesis, and why the one-view problem has no cheap fix
+
+The audit's largest single finding was that the pipeline reads 142 of the collection's 494
+mammograms and none of its 1752 tomosynthesis series, while 86 of the 114 cohort breasts have
+exactly one 2D view. Joining the image index to the cohort confirmed the opportunity: 113 breasts
+have a reconstruction and 79 of the single-view breasts would gain a second projection from it.
+
+The files do not permit it. A published reconstruction is a Hologic Selenia Dimensions original
+whose standard `PixelData` holds one **425 x 266** preview, while the 39 to 79 reconstructed slices
+sit in the private block `(7E01,1010)` in a `GITT` / `HLXS` container that no open library decodes.
+Five files from five patients were checked, and the projections are stored the same way. Against
+the 3328 x 4096 of the 2D images, what tomosynthesis offers this project is a thumbnail.
+
+Measured anyway, because for a breast with one acquisition a blurry second projection is the only
+one available, and on identical folds over the 113 breasts that carry every arm: the 2D branch
+scores PR-AUC 0.679, the previews alone 0.550, every view pooled together 0.581, and previews added
+only where a second view is missing 0.572. That last arm is the hypothesis in its fairest form and
+it is **-0.107 PR-AUC, better on 1 of 25 folds, p < 0.0001**. The previews alone sit at ROC 0.590,
+inside the calibrated null band.
+
+The honest reading is narrower than "a second view does not help". The experiment cannot separate a
+second projection from an eighth of the resolution, because in this collection the two arrive
+together. What it establishes is that **at the only resolution RDBMC makes available, a second view
+hurts**, through the familiar mechanism of an unweighted mean letting a weak member pull the result
+down. The one-view limitation therefore stands, with no cheap fix inside this collection, and the
+remaining routes are a request to the collection's authors for decoded reconstructions or the
+adipose sibling collection, both of which are the same category as "more breasts".
+
 ### 5.8 Limitations
 
 Stated as plainly as §4.7, and the first two are structural rather than fixable by better

@@ -132,6 +132,8 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `tabular_baseline.py` | the coded tumour description (BI-RADS, shape, margin, quadrant) as a branch |
 | `pathology_baseline.py` | the biopsy histopathology (Nottingham grade, receptors, HER2, Ki-67) as a branch |
 | `size_baseline.py` | the tumour's diameter, pulled out of the report prose, as a branch |
+| `fetch_tomo.py` | tomosynthesis previews, which are all of the tomosynthesis that can be read |
+| `tomo_probe.py` | whether a second view helps, when the second view is a 425x266 preview |
 | `resample_probe.py` | resampling filters, their ringing and whether the classifier notices |
 | `embeddings.py` | DINOv2 and Romanian text encoders against the incumbent representations |
 | `figures.py` | every figure in the report, rendered from the committed artifacts |

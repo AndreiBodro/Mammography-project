@@ -15,10 +15,13 @@ and the binding constraint was cohort size. That conclusion was right about *tun
 opened, that 352 of the 494 mammograms on disk are never used, and that the collection publishes
 English translations and tomosynthesis reconstructions the pipeline ignores.
 
-Two branches came out of that audit and both are measured here. The biopsy histopathology produced
-the most uncomfortable result of the project so far: two columns copied off a spreadsheet are
-statistically indistinguishable from the image branch. Tumour size, pulled out of the report prose,
-was refused. The adopted pipeline is unchanged by either.
+Three things came out of that audit and all three are measured here. The biopsy histopathology
+produced the most uncomfortable result of the project so far: two columns copied off a spreadsheet
+are statistically indistinguishable from the image branch. Tumour size, pulled out of the report
+prose, was refused. And the tomosynthesis that stood first in the queue turned out to be
+unreadable: the files publish a 425 x 266 preview and keep the reconstruction in a vendor private
+block, and feeding that preview as a second view costs a tenth of a point of PR-AUC. The adopted
+pipeline is unchanged by all three.
 
 ---
 
@@ -317,24 +320,110 @@ Grade matched the image branch at p = 0.44. Size does not come close: text + ima
 text + `size_only` by **+0.113 PR-AUC on 22 of 25 folds, p < 0.0001**. The pathology result was
 never a general claim that cheap tabular features rival imaging. It was a claim about grade.
 
-## 5. The queue, ranked, with what each would cost
+## 5. The third thing measured in this stage: tomosynthesis, and what the files contain
+
+Item 1 of the queue, run. It was ranked first because the one-view problem is behind nearly every
+limitation this report records about the image branch, and because the fix looked like a download.
+Joining `image_types.csv` to the cohort confirmed the opportunity exactly:
+
+| Cohort breasts | Count |
+| -------------- | ----- |
+| with exactly one 2D view | 86 of 114 |
+| with any tomosynthesis reconstruction | 113 of 114 |
+| with reconstructions in two or more views | 103 of 114 |
+| **with one 2D view today, two or more if tomosynthesis is used** | **79** |
+
+### 5.1 What the published DICOMs actually hold
+
+The files are Hologic Selenia Dimensions originals. Their standard `PixelData` tag holds a single
+**425 x 266** image, which is the scanner's preview. The reconstruction itself, 39 to 79 slices
+depending on breast thickness, sits in the private block `(7E01,1010)` as a Hologic `GITT` / `HLXS`
+container, a proprietary lossy format with no open decoder. The tag `ImagesInAcquisition` names the
+slice count that is in there and unreachable. Five files from five patients were checked before
+concluding this, and the projections are the same.
+
+So the item as written cannot be done. There is no full-resolution second view to feed. The 2D
+mammograms the pipeline reads are 3328 x 4096; what tomosynthesis offers is one eighth of that in
+each dimension.
+
+It is still worth one experiment, because a 425 x 266 preview of a breast that has no second
+acquisition at all is nonetheless a second projection. `python -m src.fetch_tomo --cohort` reads
+5.0 GB of DICOM, keeps 218 previews and deletes every volume, since storing undecodable pixels
+would be pointless.
+
+### 5.2 Four arms on identical folds
+
+`mam` is the 2D branch as the project runs it, `tr` the previews alone, `both` every view of a
+breast mean-pooled together, and `fill` a preview added only where the breast has fewer than two 2D
+views. `fill` exists because `both` hands a blurry duplicate even to the 28 breasts that already
+have two sharp views, where it can only dilute the pool, so a loss there would not be evidence
+against the claim that actually motivated the item.
+
+All four are restricted to the 113 breasts that carry every arm, so the folds are the same folds
+and the paired test is valid. One breast, `dense-0188_1_M_R`, publishes no reconstruction. The
+estimator is the frozen probe at C = 0.01, this project's cheap screen. A separate cache is built
+under `data/processed_tomo`, so the adopted 1024px cache and every committed run are untouched.
+
+The expectation, written into the module before the run, was that `tr` would be the weakest arm,
+since a 425 x 266 preview cropped and upsampled to a 768px input carries less than the 384px arm
+that already scored 0.055 below 768px.
+
+| Arm | Views per breast | Images | ROC-AUC | PR-AUC | vs `mam` | Folds better | p |
+| --- | ---------------- | ------ | ------- | ------ | -------- | ------------ | - |
+| **`mam`** | 85 with 1, 28 with 2 | 141 | **0.706** | **0.679** | | | |
+| `fill` | 37 with 2, 76 with 3 | 302 | 0.609 | 0.572 | **-0.107** | 1/25 | < 0.0001 |
+| `both` | up to 5 | 359 | 0.609 | 0.581 | -0.097 | 2/25 | < 0.0001 |
+| `tr` | 103 with 2 | 218 | 0.590 | 0.550 | -0.129 | 4/25 | 0.0002 |
+
+Fused with the text branch the ordering is unchanged: text + `mam` reaches 0.773, while text +
+`fill` is 0.675 and text + `both` 0.674, each about 0.099 below on 4 and 5 folds of 25 at
+p < 0.0001.
+
+### 5.3 Verdict
+
+**Refused, and the queue's first item is spent.** Adding the previews does not merely fail to help,
+it costs about a tenth of a point of PR-AUC and wins on one fold out of twenty-five. The previews
+alone score ROC 0.590, inside the calibrated null band of 0.513 ± 0.087, so on their own they are
+not distinguishable from noise at this cohort size.
+
+**What this does not establish.** It does not show that a second view is worthless, because the
+experiment cannot separate "a second projection" from "an eighth of the resolution". Both arrive
+together in this collection and no arm can hold one fixed. A weaker-sounding but fairer statement
+is the honest one: *at the only resolution RDBMC makes available, a second view hurts.* The
+mechanism is the one the fusion work already established, that an unweighted mean lets a weak
+member drag the result down, and here the weak member is inside the null band.
+
+A cheap check from the other direction agrees that the question stays open. Using the committed
+out-of-fold predictions of the adopted branch, the 28 breasts that already have two 2D views score
+ROC 0.706 against 0.589 for the 86 with one. That points the right way for the hypothesis, but it
+rests on 28 breasts holding 5 positives, the two groups have very different prevalence so their
+PR-AUCs are not comparable, and which breasts received a second view was a radiologist's decision
+rather than a random assignment.
+
+**Where a second view could still come from**, now that this route is closed: asking the
+collection's authors for decoded reconstructions, which is a question rather than an experiment and
+belongs with the two other questions already queued for dr. Roman; or the adipose sibling
+collection, which is a licence question. Both are the same category as "more breasts", which three
+separate results in this project now point at.
+
+## 6. The queue, ranked, with what each would cost
 
 Nothing below has been run. The ranking is by expected gain per unit of effort, given that the
-bottleneck is representation quality and input, not estimator choice. Numeric extraction from the
-reports was item 6 of this list until its screen came back strong enough to promote; it is now §4
-and it was refused.
+bottleneck is representation quality and input, not estimator choice. Two items have left this
+list since it was written. Numeric extraction from the reports was item 6 until its screen came
+back strong enough to promote, and tomosynthesis was item 1; both were run and both were refused,
+in §4 and §5.
 
 | # | Candidate | Why it might work | Cost |
 | - | --------- | ----------------- | ---- |
-| 1 | **Tomosynthesis reconstructions for the cohort** | fixes the one-view problem for 86 of 114 breasts and resolves the axilla far better than a 2D projection; same CC BY 4.0 licence | about 4 GB fetch, one cache build, one 45-minute run |
-| 2 | **In-domain pretraining on all 494 images** | 352 same-scanner images are unused and carry BI-RADS, density and malignancy labels; multi-task or self-supervised, this is the domain answer to "a smarter embedding" that DINOv2 did not test | one GPU afternoon |
-| 3 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
-| 4 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
-| 5 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
-| 6 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
-| 7 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
-| 8 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; it becomes meaningful only after candidate 1 | one run, after 1 |
-| 9 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
+| 1 | **In-domain pretraining on all 494 images** | 352 same-scanner images are unused and carry BI-RADS, density and malignancy labels; multi-task or self-supervised, this is the domain answer to "a smarter embedding" that DINOv2 did not test | one GPU afternoon |
+| 2 | **Axillary crop at native resolution** | the saliency work proved the branch looks high in the frame; a 1024px crop fed at 768 keeps about 4 times the resolution where the nodes are, and the 1536px failure does not refute it because that changed scale rather than field of view | one cache build, one run |
+| 3 | **English clinical encoders on the English columns** | 113 of 114 breasts have a translation the pipeline ignores, and the three encoders that lost were all Romanian or multilingual | CPU, under an hour |
+| 4 | **Character n-grams in the text branch** | the 288-configuration grid searched word n-grams only, and Romanian morphology with inconsistent diacritics is the textbook case for char 3 to 5 | minutes |
+| 5 | **Unfreeze `layer4`** | every adenopathy run used `--trainable-blocks 0`; the flag exists and has never been exercised here | one run, expect overfitting |
+| 6 | **CLAHE preprocessing arm** | standard in mammography, and the sibling collection ships CLAHE variants | probe screen, then one run |
+| 7 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
+| 8 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
 Alongside the modelling, three things would strengthen the result without moving the mean, which is
 the honest use of a cohort that cannot resolve 0.02:
@@ -347,17 +436,18 @@ the honest use of a cohort that cannot resolve 0.02:
 
 The repository also still has zero tests.
 
-## 6. What will not be retried
+## 7. What will not be retried
 
 Refused on a paired test over the shared folds, and not to be reopened without new data:
 
 1536px input, max pooling, the frozen probe as the fused branch, the 288-configuration text search,
 bicubic resampling, DINOv2, three Romanian and multilingual text encoders, the coded tumour
-descriptors, the `nomogram` and `full` pathology arms, and now tumour size extracted from the
-reports, in all four of its readings. Feature-level fusion matches late
+descriptors, the `nomogram` and `full` pathology arms, tumour size extracted from the reports in
+all four of its readings, and now the tomosynthesis previews, alone, added everywhere, and added
+only where a second view was missing. Feature-level fusion matches late
 fusion at p = 0.87 and is not adopted for that reason rather than for a bad score.
 
-## 7. Reproducing this stage
+## 8. Reproducing this stage
 
 ```bash
 cd software-solution/ai
@@ -367,9 +457,14 @@ python -m src.figures --only pathology      # the figure
 
 python -m src.size_baseline --show 12       # the extraction, printed per breast for auditing
 python -m src.size_baseline --fusion        # the screen, the four arms and every comparison in §4.3
+
+python -m src.fetch_tomo --cohort           # 5.0 GB of DICOM read, 218 previews kept, volumes deleted
+python -m src.tomo_probe --fusion           # the four arms of §5.2, in a cache of their own
 ```
 
-Results land in `artifacts/pathology_metrics.json` and `artifacts/size_metrics.json`, which hold all
-25 per-fold values for every row of §3.4 and §4.3, so the paired tests can be recomputed without a
-GPU and without the images. Neither run needs one: both branches are logistic regressions over at
-most 41 columns, and the image branch enters only as its committed out-of-fold predictions.
+Results land in `artifacts/pathology_metrics.json`, `artifacts/size_metrics.json` and
+`artifacts/tomo_metrics.json`, which hold all 25 per-fold values for every row of §3.4, §4.3 and
+§5.2, so the paired tests can be recomputed without a GPU and without the images. The first two need no GPU at all: both branches are logistic regressions over at
+most 41 columns, and the image branch enters only as its committed out-of-fold predictions. The
+tomosynthesis probe does one forward pass per image, so it takes minutes rather than the 45 of a
+trained run.

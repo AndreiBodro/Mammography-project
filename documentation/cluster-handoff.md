@@ -312,7 +312,7 @@ python -c "from src import cohort, text_baseline; c = cohort.build(collections=(
 > That conclusion survived stage 5, but stage 5 also found it was answering the wrong question:
 > the pipeline was reading about fifteen of `metadata.csv`'s 49 columns and 142 of the 494
 > mammograms on disk. **More columns and more views of the breasts we already have** is the same
-> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §5
+> category of gain as more breasts, and it is not spent. `documentation/stage5-improvements.md` §6
 > ranks what is left, with the cost of each. If a number has to move, that queue and the adipose
 > licence are the honest routes.
 >
@@ -647,6 +647,33 @@ Three things in that run are worth carrying even though the branch failed.
 
 Do not read §3's result as "cheap features match imaging". Grade does, at p = 0.44. Size does not:
 text + image beats text + size by **+0.113 PR-AUC on 22 of 25 folds, p < 0.0001**.
+
+**The queue's first item, run and spent (2026-12-05).** Tomosynthesis was ranked first because 86
+of 114 cohort breasts have one 2D view and 79 of them have a tomosynthesis acquisition in a second
+projection. **The files cannot be read.** A published TR or TP is a Hologic original whose standard
+`PixelData` holds a single **425 x 266** preview; the 39 to 79 reconstructed slices live in the
+private block `(7E01,1010)` as a `GITT`/`HLXS` container with no open decoder, and
+`ImagesInAcquisition` names the slices that are in there and unreachable. Five files from five
+patients, all the same. Do not spend a day on this again without a decoder.
+
+`python -m src.fetch_tomo --cohort` reads 5.0 GB of DICOM, keeps the 218 previews and deletes every
+volume. `python -m src.tomo_probe --fusion` scores four arms on identical folds over the 113
+breasts that carry all of them, in a cache of its own under `data/processed_tomo` so the adopted
+1024px cache cannot be touched.
+
+- 2D branch PR 0.679, previews alone 0.550, everything pooled 0.581, previews added only where a
+  second view is missing 0.572. That last is the hypothesis in its fairest form: **-0.107 PR-AUC,
+  better on 1 of 25 folds, p < 0.0001**. Fused with text the ordering is unchanged.
+- The previews alone sit at ROC 0.590, inside the calibrated null band of 0.513 +/- 0.087.
+- What this does *not* show is that a second view is worthless: projection and resolution arrive
+  together here and no arm can hold one fixed. The claim that survives is narrower, that at the
+  only resolution this collection offers, a second view hurts.
+- A free check from the other side, using the committed out-of-fold predictions: the 28 breasts
+  with two 2D views score ROC 0.706 against 0.589 for the 86 with one. Underpowered, 5 positives,
+  different prevalences, and not randomly assigned, so it keeps the question open rather than
+  answering it.
+
+`pydicom` is now a declared dependency, used only by `src.fetch_tomo`.
 
 ### Step 4 — Report the numbers
 

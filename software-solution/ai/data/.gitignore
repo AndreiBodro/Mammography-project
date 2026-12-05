@@ -7,4 +7,7 @@ raw/
 
 # Preprocessed mammograms derived from RDBMC (~211 MB at 1024px). Regenerate with
 # `python -m src.images`; the originals are fetched by `python -m src.fetch_images`.
+# processed_tomo/ is the same thing for src.tomo_probe, kept apart so that the adopted cache,
+# and therefore every committed run, cannot be changed by an experiment.
 processed/
+processed_tomo/
