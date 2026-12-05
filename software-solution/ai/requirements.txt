@@ -44,6 +44,11 @@ transformers==5.20.2
 # the saliency code runs on a node without this installed.
 matplotlib==3.11.2
 
+# Serialising the fitted text pipeline into the deployment bundle. scikit-learn depends on it, so
+# it is always present in practice, but src.predict imports it directly and a direct import is
+# declared rather than borrowed.
+joblib==1.6.0
+
 # Reading the published DICOMs. Only src.fetch_tomo needs it: the 2D mammograms are published as
 # PNGs, and tomosynthesis is DICOM only. It reads the standard tags; the reconstruction slices are
 # in a Hologic private block that no open library decodes, which is the finding that module records.
