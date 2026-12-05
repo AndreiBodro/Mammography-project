@@ -135,6 +135,9 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `fetch_tomo.py` | tomosynthesis previews, which are all of the tomosynthesis that can be read |
 | `tomo_probe.py` | whether a second view helps, when the second view is a 425x266 preview |
 | `indomain.py` | pretraining the backbone on the mammograms the cohort does not use |
+| `axilla_probe.py` | cropping to the axillary corner at native resolution, against the whole breast |
+| `export_model.py` | fits the adopted model on every breast and writes the deployment bundle |
+| `predict.py` | scores one breast from a bundle: the entry point an application calls |
 | `resample_probe.py` | resampling filters, their ringing and whether the classifier notices |
 | `embeddings.py` | DINOv2 and Romanian text encoders against the incumbent representations |
 | `figures.py` | every figure in the report, rendered from the committed artifacts |

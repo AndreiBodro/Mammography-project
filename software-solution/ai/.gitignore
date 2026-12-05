@@ -7,6 +7,12 @@ __pycache__/
 # from the seeded pipeline.
 artifacts/*.pt
 
+# The deployment bundle written by `python -m src.export_model`. Not committed for two reasons:
+# the TF-IDF vocabulary is derived from patient report text, and the data it is fitted from is
+# public, so whoever integrates the model regenerates it rather than being sent one.
+# See documentation/INTEGRATION.md.
+artifacts/deployment/
+
 # Downloaded ImageNet backbones (~290 MB for all three) -- pure cache, re-fetched on demand.
 # This directory appears for a reason worth knowing: if XDG_CACHE_HOME is set but EMPTY, torch
 # computes its cache dir as the relative path "torch", so weights land in the current working
