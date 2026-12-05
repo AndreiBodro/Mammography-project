@@ -16,6 +16,11 @@ crash.
 and the image alone 0.605. An application that sends only an image is running the weaker half of
 the model, so :func:`predict` returns both branch probabilities and says which were available.
 
+*The calibration applies to two branches, not one.* The bundle carries a Platt map that turns the
+averaged score into a probability, and it was fitted on scores produced by **both** branches.
+A one-branch score is a different quantity, so :func:`predict` leaves it uncalibrated and says so
+in ``warnings`` rather than applying a map that was never measured on it.
+
 *Nodal sentences must be scrubbed.* The report that accompanies a mammogram often states the
 radiologist's own impression of the axilla, and the model was trained with those sentences
 removed. Leaving them in at inference feeds the model something it never saw in training and
@@ -120,6 +125,18 @@ def text_features(side: str, mammography_report: str = "", ultrasound_report: st
     return reports.normalise(labels.scrub_nodal(joined, marker=""))
 
 
+def _apply_platt(probability: float, slope: float, intercept: float) -> float:
+    """``expit(slope * logit(p) + intercept)``, the bundle's calibration map.
+
+    Written out here with nothing but numpy so that an application importing this module needs no
+    scipy and no pickled calibrator. Mirrors :func:`src.calibration.apply_platt`, which is the
+    version the cross-validated measurement used.
+    """
+    eps = 1e-6
+    clipped = min(max(float(probability), eps), 1.0 - eps)
+    return float(1.0 / (1.0 + np.exp(-(slope * np.log(clipped / (1.0 - clipped)) + intercept))))
+
+
 def preprocess_image(path: Path, side: str, cache_size: int) -> Image.Image:
     """:func:`src.images.preprocess` with the side given rather than parsed from a filename."""
     array = images_module.window(images_module.load_grayscale(Path(path)))
@@ -179,9 +196,23 @@ def predict(
     available = [p for p in (text_probability, image_prob) if p is not None]
     if not available:
         raise ValueError("nothing to score: supply at least one image or one report")
-    fused = float(np.mean(available))
+    raw = float(np.mean(available))
 
     warnings = []
+    both_branches = text_probability is not None and image_prob is not None
+    calibration_block = bundle.manifest.get("calibration")
+    if calibration_block and both_branches:
+        fused = float(
+            _apply_platt(raw, calibration_block["slope"], calibration_block["intercept"])
+        )
+    else:
+        fused = raw
+        if calibration_block and not both_branches:
+            warnings.append(
+                "only one branch ran, so the fused score is NOT recalibrated: the bundle's Platt "
+                "map was fitted on two-branch scores. Treat this probability as a ranking score "
+                "rather than a calibrated risk"
+            )
     if text_probability is None:
         warnings.append(
             "no report text: running the image branch alone, which scored PR-AUC 0.605 against "
@@ -200,6 +231,8 @@ def predict(
     point = bundle.manifest["operating_points"][bundle.operating_point]
     return {
         "probability": round(fused, 4),
+        "uncalibrated_probability": round(raw, 4),
+        "calibrated": bool(calibration_block and both_branches),
         "positive": bool(fused >= bundle.threshold),
         "label": "adenopathy likely" if fused >= bundle.threshold else "adenopathy unlikely",
         "branches": {

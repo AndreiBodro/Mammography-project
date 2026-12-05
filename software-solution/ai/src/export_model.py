@@ -41,6 +41,19 @@ same breasts the model was fitted on is meaningless, so the thresholds written i
 derived from the committed out-of-fold predictions in ``artifacts/`` and carry the sensitivity and
 specificity they achieved there. Those are honest estimates of what the app will see.
 
+**The fused score is recalibrated before a threshold is read off it, and that is new.** Averaging
+two probabilities produces a number that ranks breasts well and is not a probability: measured over
+the same 25 folds, the raw fused score has a calibration slope of 5.9 and over-states prevalence by
+nine points (mean 0.467 against an observed 0.377). A threshold on such a score is arbitrary and the
+number an interface shows a clinician is wrong. One Platt map fixes both, improves the Brier score on
+**25 of 25 folds (p < 0.0001)** and leaves ROC-AUC and PR-AUC **bit-identical**, because a monotone
+transform cannot reorder anything. See :mod:`src.calibration` and ``documentation/report.md`` §5.6.
+
+The calibrator is fitted on the **pooled per-repeat** out-of-fold scores rather than on the
+repeat-averaged vector. Averaging five repeats narrows the distribution, so a calibrator fitted on
+it would be calibrated for a score the application never produces: live traffic is scored once, by
+one model.
+
     python -m src.export_model              # fit both branches, write artifacts/deployment/
     python -m src.export_model --epochs 30
 """
@@ -56,8 +69,8 @@ from sklearn.metrics import roc_auc_score
 from torch import nn
 from torch.utils.data import DataLoader
 
+from src import calibration, fusion, paths, probe_calibration, splits, text_baseline
 from src import cohort as cohort_module
-from src import fusion, paths, splits, text_baseline
 from src import images as images_module
 from src.image_baseline import _class_weights, build_model, device
 
@@ -213,23 +226,43 @@ def main() -> None:
     rows, _ = fusion.evaluate(built, text_result.out_of_fold, image_oof)
     mean_row = {row.combiner: row for row in rows}["mean"]
 
+    # One row per breast per repeat: the distribution a single deployed model produces. The
+    # repeat-averaged vector is narrower than that and would mis-scale the calibrator.
     repeats = sorted(text_result.out_of_fold)
-    averaged = []
-    for breast_id in [record.breast_id for record in built.records]:
-        values = [
-            (text_result.out_of_fold[r].get(breast_id, np.nan) + image_oof[r].get(breast_id, np.nan))
-            / 2.0
-            for r in repeats
-        ]
-        averaged.append(float(np.nanmean(values)))
-    fused = np.asarray(averaged)
-    points = operating_points(fused, targets)
-    pooled = roc_auc_score(targets, fused)
+    breast_ids = [record.breast_id for record in built.records]
+    raw, raw_targets = [], []
+    for repeat in repeats:
+        for index, breast_id in enumerate(breast_ids):
+            text_p = text_result.out_of_fold[repeat].get(breast_id, np.nan)
+            image_p = image_oof[repeat].get(breast_id, np.nan)
+            if np.isnan(text_p) or np.isnan(image_p):
+                continue
+            raw.append((text_p + image_p) / 2.0)
+            raw_targets.append(targets[index])
+    raw, raw_targets = np.asarray(raw), np.asarray(raw_targets)
+
+    slope, intercept = calibration.fit_platt(raw, raw_targets)
+    # The deployed two-number form must be the calibrator the cross-validation measured. Verified
+    # rather than asserted in a comment: the closure and the coefficients on the same data.
+    reference = probe_calibration.fit_calibrator(raw, raw_targets, "sigmoid")(raw)
+    if not np.allclose(reference, calibration.apply_platt(raw, slope, intercept), atol=1e-9):
+        raise RuntimeError(
+            "calibration.fit_platt disagrees with probe_calibration.fit_calibrator; the deployed "
+            "calibrator would not be the one src.calibration measured"
+        )
+    fused = calibration.apply_platt(raw, slope, intercept)
+
+    points = operating_points(fused, raw_targets)
+    pooled = roc_auc_score(raw_targets, fused)
+    before = calibration.calibration_fit(raw_targets, raw)
+    after = calibration.calibration_fit(raw_targets, fused)
     print(
-        f"  ROC-AUC of the repeat-averaged out-of-fold vector: {pooled:.3f}\n"
-        f"  (pooled over all breasts at once, so it is NOT the headline figure: the per-fold mean\n"
-        f"   is PR-AUC {np.nanmean(mean_row.folds['pr_auc']):.3f}, and this is the vector the\n"
-        f"   thresholds below are read off, nothing more)"
+        f"  {len(raw)} breast-repeat rows, ROC-AUC {pooled:.3f}\n"
+        f"  (pooled over every row at once, so it is NOT the headline figure: the per-fold mean\n"
+        f"   is PR-AUC {np.nanmean(mean_row.folds['pr_auc']):.3f})\n"
+        f"  recalibration: slope {before[0]:.2f} -> {after[0]:.2f}, "
+        f"mean predicted {raw.mean():.3f} -> {fused.mean():.3f} "
+        f"against an observed {raw_targets.mean():.3f}"
     )
     for name, row in points.items():
         print(
@@ -255,7 +288,27 @@ def main() -> None:
             "vocabulary_terms": vocabulary,
             "scrubbed": True,
         },
-        "fusion": "mean of the two probabilities",
+        "fusion": "mean of the two probabilities, then Platt recalibration",
+        "calibration": {
+            "method": "platt",
+            "applies_to": "the fused score, and only when both branches are present",
+            "slope": round(slope, 6),
+            "intercept": round(intercept, 6),
+            "formula": "expit(slope * logit(p) + intercept)",
+            "fitted_on": (
+                f"{len(raw)} pooled per-repeat out-of-fold fused scores "
+                f"({len(repeats)} repeats x {len(breast_ids)} breasts)"
+            ),
+            "calibration_slope_before": round(before[0], 3),
+            "calibration_slope_after": round(after[0], 3),
+            "mean_predicted_before": round(float(raw.mean()), 4),
+            "mean_predicted_after": round(float(fused.mean()), 4),
+            "observed": round(float(raw_targets.mean()), 4),
+            "ranking_unchanged": (
+                "Platt is strictly monotone, so ROC-AUC and PR-AUC are identical to the "
+                "uncalibrated pipeline; see src.calibration's monotonicity check"
+            ),
+        },
         "cross_validated_performance": {
             "pr_auc": float(np.nanmean(mean_row.folds["pr_auc"])),
             "roc_auc": float(np.nanmean(mean_row.folds["roc_auc"])),
@@ -264,7 +317,11 @@ def main() -> None:
         },
         "operating_points": points,
         "operating_point_basis": {
-            "derived_from": "out-of-fold predictions averaged over the 5 repeats, 114 breasts",
+            "derived_from": (
+                f"recalibrated out-of-fold predictions, {len(raw)} breast-repeat rows "
+                f"({len(repeats)} repeats x {len(breast_ids)} breasts); confusion counts below "
+                "are over those rows, so divide by the repeat count to read them per breast"
+            ),
             "pooled_roc_auc": round(float(pooled), 4),
             "caveat": (
                 "each threshold was chosen by scanning this same vector, so its sensitivity and "

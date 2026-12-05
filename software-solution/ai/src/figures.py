@@ -507,6 +507,80 @@ def figure_calibration() -> Path:
     return save(fig, "calibration")
 
 
+def figure_recalibration() -> Path:
+    """The adopted stage-5 change: the fused score before and after Platt recalibration.
+
+    Two panels because the change has two halves. Left: the reliability curve moves toward the
+    diagonal and the scores stop over-stating risk. Right: the per-fold Brier delta, which is the
+    criterion the adoption rule was written against, better on all 25 folds. What is deliberately
+    **not** drawn is a PR-AUC comparison, because a monotone recalibration leaves PR-AUC
+    bit-identical; there is nothing to plot and :mod:`src.calibration` asserts it instead.
+    """
+    style()
+    data = artifact("calibration_metrics.json")
+    raw, cal = data["arms"]["head"], data["arms"]["head +cal"]
+    raw_pooled = raw["pooled"]["repeat_averaged"]
+    cal_pooled = cal["pooled"]["repeat_averaged"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.3))
+
+    ax = axes[0]
+    ax.plot([0, 1], [0, 1], color=INK_MUTED, linewidth=1.0, linestyle=(0, (4, 3)), zorder=1)
+    ax.annotate("perfectly calibrated", (0.66, 0.62), color=INK_MUTED, fontsize=7.5, rotation=37)
+    # The two curves end at almost the same point, so each is labelled where it is alone.
+    marks = {"as shipped": (5, (12, -14), "left"), "recalibrated": (-3, (-10, 16), "right")}
+    for arm, colour, label in ((raw, NEGATIVE, "as shipped"), (cal, FUSION, "recalibrated")):
+        rows = arm["pooled"]["repeat_averaged"]["reliability"]
+        xs = [row["predicted"] for row in rows]
+        ys = [row["observed"] for row in rows]
+        counts = np.array([row["n"] for row in rows], dtype=float)
+        ax.plot(xs, ys, color=colour, linewidth=2.0, zorder=3)
+        ax.scatter(
+            xs, ys, s=20 + 120 * counts / counts.max(), color=colour,
+            edgecolors=SURFACE, linewidths=1.0, zorder=4,
+        )
+        index, offset, align = marks[label]
+        annotate(
+            ax, xs[index], ys[index], label, colour,
+            xytext=offset, textcoords="offset points", va="center", ha=align,
+        )
+    ax.set_xlabel("predicted probability")
+    ax.set_ylabel("observed positive rate")
+    ax.set_xlim(0, 1.0)
+    ax.set_ylim(0, 1)
+    ax.set_title(
+        "The fused score was not a probability\n"
+        f"slope {raw_pooled['slope']:.1f} to {cal_pooled['slope']:.1f}, "
+        f"ECE {raw_pooled['ece']:.3f} to {cal_pooled['ece']:.3f}\n"
+        f"mean predicted {raw_pooled['mean_predicted']:.2f} to "
+        f"{cal_pooled['mean_predicted']:.2f}, observed {cal_pooled['observed']:.2f}",
+        loc="left", fontsize=8.5,
+    )
+
+    ax = axes[1]
+    delta = np.asarray(cal["folds"]["brier"], float) - np.asarray(raw["folds"]["brier"], float)
+    order = np.argsort(delta)
+    ax.bar(
+        range(len(delta)), delta[order],
+        color=[POSITIVE if d < 0 else NEGATIVE for d in delta[order]], width=0.8,
+    )
+    ax.axhline(0, color=INK, linewidth=1.0)
+    row = data["paired_against_reference"]["head +cal"]["brier"]
+    ax.set_xlabel("fold, sorted by change")
+    ax.set_ylabel("change in Brier score")
+    ax.set_xlim(-1, len(delta))
+    ax.set_title(
+        "Lower is better, and it is lower on every fold\n"
+        f"mean {row['delta']:+.4f}, better on {row['better_on']}/{row['folds']}, p < 0.0001\n"
+        "PR-AUC unchanged by construction",
+        loc="left", fontsize=8.5,
+    )
+    grid_only_y(ax)
+
+    fig.tight_layout(w_pad=3.0)
+    return save(fig, "recalibration")
+
+
 def figure_confusion() -> Path:
     """The fused branch at threshold 0.5, against the constant-negative predictor it must beat."""
     style()
@@ -1011,6 +1085,7 @@ FIGURES = {
     "paired_delta": figure_paired_delta,
     "curves": figure_curves,
     "calibration": figure_calibration,
+    "recalibration": figure_recalibration,
     "confusion": figure_confusion,
     "resolution": figure_resolution,
     "cohort": figure_cohort,
