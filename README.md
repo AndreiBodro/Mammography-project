@@ -9,10 +9,10 @@ error-prone: tissue density varies between patients, anatomical structures overl
 one another, and the visual difference between a benign and a malignant mass can be subtle. Early
 detection is the single strongest predictor of survival, so missed findings are costly.
 
-**What we build.** An intelligent system that supports — never replaces — the radiologist. A clinician
-drags a mammogram into the web application; the system returns a verdict and highlights the region
-that drove that verdict, so the human reader can check the machine's reasoning rather than trust a
-bare score.
+**What we build.** An intelligent system that supports the radiologist rather than replacing them. A
+clinician drags a mammogram into the web application; the system returns a verdict and highlights the
+region that drove that verdict, so the human reader can check the machine's reasoning rather than trust
+a bare score.
 
 **Formally.** Given a mammogram image $I$, learn $f(I) \rightarrow (y, R)$ where $y \in \{\text{normal},
 \text{abnormal}\}$ is the image-level finding and $R$ is a set of regions of interest localising the
@@ -41,7 +41,7 @@ harmful than a false positive (an unnecessary recall for further imaging).
 
 The browser calls the backend directly (CORS enabled). Nothing is stored and there is no authentication.
 
-> **Current status — the model is still mocked in the application.** Per the course staging, the
+> **Current status: the model is still mocked in the application.** Per the course staging, the
 > intelligent model is developed and evaluated in notebooks (stage 2) and only wired into the
 > application at stage 5. The running app therefore still returns a mocked prediction with the risk
 > area at the centre of the image.
@@ -58,9 +58,9 @@ software-solution/
 documentation/  # technical report (LaTeX) and presentation slides
 ```
 
-- [`software-solution/frontend`](software-solution/frontend/README.md) — web application
-- [`software-solution/backend`](software-solution/backend/README.md) — API and model serving (API contract documented there)
-- [`software-solution/ai`](software-solution/ai/README.md) — data, EDA and training
+- [`software-solution/frontend`](software-solution/frontend/README.md): web application
+- [`software-solution/backend`](software-solution/backend/README.md): API and model serving (API contract documented there)
+- [`software-solution/ai`](software-solution/ai/README.md): data, EDA and training
 
 ## Development environment (Nix)
 

@@ -22,15 +22,15 @@
 | [`figures/`](figures/) | Every figure in the report, rendered from the committed artifacts by `python -m src.figures`. Metrics only; patient images are never committed. |
 | [`cluster-handoff.md`](cluster-handoff.md) | Orientation for a session continuing this work on the UBB GPU cluster: the delivered result, environment setup, the step-by-step record of what was run, and the thirteen traps found the hard way. |
 
-## Project pivot — 2026-11-08
+## Project pivot (2026-11-08)
 
 The task moved from binary normal/abnormal classification on DMID to a specific clinical question
 agreed with the radiologist: **given a mammogram with the tumour contoured and the accompanying
 radiology report, does the patient have axillary adenopathy at the time of surgery?**
 
 Dataset: [Romanian Dense Breast Mammography Collection (RDBMC)](https://www.kaggle.com/datasets/bajcsiadel96/romanian-dense-breast-mammography-collection)
-— 244 patients, 448 breasts, 2235 images, CC BY 4.0. **Access requested, pending.** Note that the
-clinical metadata is `metadata.csv`, not an Excel file as originally described.
+with 244 patients, 448 breasts, 2235 images, CC BY 4.0. **Access requested, pending.** Note that
+the clinical metadata is `metadata.csv`, not an Excel file as originally described.
 
 Source for the task definition: `../../Cristiana.moroz@ubbcluj.ro.txt` (meeting notes) and the
 accompanying recording.

@@ -1,4 +1,4 @@
-# AI — data, EDA and model training
+# AI: data, EDA and model training
 
 This folder holds the intelligent part of the project: the dataset, the exploratory analysis and the
 training of the classification model. The model is evaluated here; it is wired into the backend at a
@@ -10,12 +10,12 @@ later stage of the project.
 | --- | --- |
 | Source | [`MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset`](https://huggingface.co/datasets/MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset) (HuggingFace) |
 | Images | 511 TIFF mammograms (`TIFF Images/`) |
-| Annotations | `Metadata.xlsx` — 647 findings over 510 referenced images |
+| Annotations | `Metadata.xlsx`, 647 findings over 510 referenced images |
 | Extra | 269 pixel-level ROI masks (`ROI Masks/`) |
 | Licence | Public research dataset, redistributed ungated on HuggingFace |
 
 > The course project description lists MIAS, DDSM, INbreast and DBT as candidate sources. We selected
-> DMID because it uses the **same annotation schema as mini-MIAS** while being reliably available —
+> DMID because it uses the **same annotation schema as mini-MIAS** while being reliably available:
 > the official MIAS host (`peipa.essex.ac.uk`) was unreachable at the time of writing.
 
 ### Annotation schema
@@ -25,23 +25,23 @@ Per finding, `Metadata.xlsx` provides:
 | Column | Meaning |
 | ------ | ------- |
 | 1 | Image reference number (`IMG001`, …) |
-| 2 | Mammogram view — `CCRT`, `CCLT`, `MLORT`, `MLOLT` |
-| 3 | Background tissue — `F` fatty, `G` fatty-glandular, `D` dense-glandular |
-| 4 | Abnormality type — `CALC`, `CIRC`, `SPIC`, `MISC`, `ARCH`, `ASYM`, `NORM` |
-| 5 | Class — `B` benign, `M` malignant, `N` undefined |
+| 2 | Mammogram view: `CCRT`, `CCLT`, `MLORT`, `MLOLT` |
+| 3 | Background tissue: `F` fatty, `G` fatty-glandular, `D` dense-glandular |
+| 4 | Abnormality type: `CALC`, `CIRC`, `SPIC`, `MISC`, `ARCH`, `ASYM`, `NORM` |
+| 5 | Class: `B` benign, `M` malignant, `N` undefined |
 | 6, 7 | X, Y image coordinates of the centre of the abnormality |
 | 8 | Approximate radius (px) of a circle enclosing the abnormality |
 
 Columns 6–8 give a circle per finding, which converts directly into the normalised bounding box the
-backend API already returns — so the red risk overlay in the web application is driven by the same
+backend API already returns, so the red risk overlay in the web application is driven by the same
 geometry the model is trained against.
 
 ### Class distribution (from `Metadata.xlsx`)
 
-- **Image-level binary: 200 normal / 310 abnormal** — close to balanced
+- **Image-level binary: 200 normal / 310 abnormal**, close to balanced
 - Malignant findings on 130 images, benign on 166 (20 images carry both)
 - Abnormality types: `CIRC` 178, `CALC` 80, `MISC` 76, `SPIC` 43, remainder combined/rare
-- Background tissue is strongly skewed — `G` 548, `F` 78, `D` 19 — so tissue density is **not** a
+- Background tissue is strongly skewed (`G` 548, `F` 78, `D` 19), so tissue density is **not** a
   usable stratification variable and is reported descriptively only
 
 ### Verified properties
@@ -98,7 +98,7 @@ Nothing derived from the adipose collection should be redistributed until its li
 ## Three properties of this data that the code enforces
 
 1. **Patient ids are namespaced.** Both collections number patients from `0001` and **203 of the
-   4-digit ids appear in both**, while the collections are disjoint by breast density — so those are
+   4-digit ids appear in both**, while the collections are disjoint by breast density, so those are
    different people. `BreastRecord.patient_id` is `{collection}-{id}` and is the only valid
    grouping key.
 2. **Reports are patient-level, not breast-level.** The two breasts of a patient carry
@@ -123,7 +123,7 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `images.py` | preprocessing and the image dataset |
 | `text_baseline.py` | TF-IDF baselines |
 | `image_baseline.py` | pretrained CNN backbones |
-| `feature_probe.py` | scikit-learn probe on frozen features — the image branch's control |
+| `feature_probe.py` | scikit-learn probe on frozen features, the image branch's control |
 | `fusion.py` | late fusion of the two branches, on the folds both of them used |
 | `pooling_probe.py` | how the feature map is reduced, and the probe as a drop-in branch |
 | `probe_calibration.py` | Platt and isotonic scaling of the probe, fitted inside the training split |
@@ -155,7 +155,7 @@ python -m src.run_text_baseline  # text metrics -> artifacts/text_baseline_metri
 python -m src.image_baseline --smoke   # prove the training loop runs before spending GPU hours
 ```
 
-**No Kaggle account is needed for any of that.** The dense collection is public, images included —
+**No Kaggle account is needed for any of that.** The dense collection is public, images included,
 verified with `HOME` pointed at an empty directory and `KAGGLE_API_TOKEN` unset. Only the adipose
 collection, which is a private share, requires credentials; `fetch.py` uses a token when one is
 present and never refuses locally for want of one.
@@ -170,15 +170,15 @@ python -m src.fusion --backbone resnet50   # joins both branches -> artifacts/fu
 
 Pass `--backbone` rather than letting fusion choose. Without it, the image branch is the entry with
 the best mean PR-AUC, and on the committed artifact that margin is **0.0013** between convnext_tiny
-and resnet50 (paired p = 0.979) — selection on noise. resnet50 is the reported configuration because
+and resnet50 (paired p = 0.979): selection on noise. resnet50 is the reported configuration because
 it is the one backbone significantly above the calibrated null (p = 0.004), a criterion that looks
 only at the branch and so cannot bias the fusion result.
 
 **Run `feature_probe.py` after any change to the training loop, the preprocessing or the
 transforms.** Fitting a logistic regression to frozen ResNet-50 features and training an
 `nn.Linear(2048, 2)` head on those same features are the *same model*, so the two must agree within
-noise. For weeks they did not — the probe reached 0.630 while the trained head sat at 0.42–0.46,
-below chance — and that gap was a frozen-`BatchNorm` bug (see `image_baseline.set_train_mode`). The
+noise. For weeks they did not: the probe reached 0.630 while the trained head sat at 0.42–0.46,
+below chance, and that gap was a frozen-`BatchNorm` bug (see `image_baseline.set_train_mode`). The
 probe is a control, not a number to report.
 
 `fusion.py` re-runs the text branch itself (seconds on CPU) and reads the image branch's
@@ -186,7 +186,7 @@ out-of-fold predictions from `artifacts/image_baseline_metrics.json`, so the exp
 never repeated. Both branches derive their folds from `splits.repeated_folds` on the same cohort
 with the same seed, so the partitions coincide by construction; `fusion.py` verifies that rather
 than assuming it, and refuses to run on mismatched repeats, unknown breast ids or incomplete
-coverage. Give each configuration its own `MIRPR_ARTIFACT_DIR` — both scripts always write to the
+coverage. Give each configuration its own `MIRPR_ARTIFACT_DIR`: both scripts always write to the
 same filename, so otherwise the second run overwrites the first.
 
 ## Running on a cluster
@@ -200,7 +200,7 @@ export MIRPR_CACHE_DIR=/scratch/$USER/mirpr-cache
 ```
 
 Point `MIRPR_RDBMC_DIR` at the inner `RDBMC/` directory the archive unzips to, not its parent.
-`MIRPR_ARTIFACT_DIR` should **not** be scratch — those are the reported results.
+`MIRPR_ARTIFACT_DIR` should **not** be scratch: those are the reported results.
 
 **Pretrained weights.** `image_baseline.py` downloads ImageNet weights (~100 MB per backbone) on
 first use. Compute nodes are often firewalled, so fetch them on a login node first and share the
@@ -212,12 +212,12 @@ python -c "from torchvision import models; models.resnet50(weights=models.ResNet
 ```
 
 **Set `TORCH_HOME` to an absolute path; do not rely on the default.** If `XDG_CACHE_HOME` is set but
-*empty* — as it is on the UBB cluster box — torch computes its cache directory as the **relative**
+*empty* (as it is on the UBB cluster box), torch computes its cache directory as the **relative**
 path `torch`, because `os.getenv("XDG_CACHE_HOME", "~/.cache")` returns `""` for a set-but-empty
 variable instead of the default. Weights then land under whatever the current working directory is,
 every run from a new directory re-downloads ~290 MB, and because the resulting `torch/` sits beside
 `src/`, `ruff` reads `import torch` as a first-party package and reports different results depending
-on where you invoke it. Check with `python -c "import torch; print(torch.hub.get_dir())"` — the
+on where you invoke it. Check with `python -c "import torch; print(torch.hub.get_dir())"`: the
 answer must be absolute.
 
 ## Results so far
@@ -231,7 +231,7 @@ Text only, 5×5 repeated patient-grouped folds, nodal sentences scrubbed:
 | pooled | 200 | 43.0% | 0.745 ± 0.074 | 0.667 ± 0.088 |
 
 Dense-only is the honest headline: a single collection, a curated label, and a leakage gap of
-−0.003. **Pooling is not a free sample-size win** — report text identifies its own collection at
+−0.003. **Pooling is not a free sample-size win**: report text identifies its own collection at
 ROC-AUC 1.000, the two differ in prevalence, so collection identity alone predicts the label at
 0.561, and cross-collection transfer is *below chance* (0.348 / 0.358). Per-collection figures are
 the ones to quote.
@@ -244,7 +244,7 @@ Image only, dense cohort, linear probes at 30 epochs on the same folds (`--train
 | convnext_tiny | 0.571 ± 0.137 | 0.553 ± 0.127 | 0.025 |
 | efficientnet_v2_s | 0.559 ± 0.105 | 0.517 ± 0.111 | 0.055 |
 
-The null is **0.513 ± 0.087**, calibrated over 20 label shuffles — not 0.5. The three backbones are
+The null is **0.513 ± 0.087**, calibrated over 20 label shuffles, not 0.5. The three backbones are
 **not** separable from one another (pairwise paired p = 0.24–0.98, bar efficientnet-vs-resnet50 on
 PR-AUC at 0.042); what the table establishes is that the branch beats chance with the first two.
 Compare configurations **paired over the shared folds**, never by their means: the 30-vs-60-epoch
@@ -286,7 +286,7 @@ resolution, or per-tile classification, is the untried direction.
 **The probe beats the trained head at every resolution** (0.670 vs 0.605 PR-AUC at 768 px, p = 0.009)
 and fusion does not improve on its own: `mean` goes 0.768 → 0.763 (p = 0.63) because it cannot rescale
 a branch. **Platt-calibrating the probe in-fold fixes the scale** and lifts `mean` to 0.789, raising
-the gain over text alone from +0.076 to +0.097 PR-AUC (20/25 folds, p = 0.001) — but it is only +0.021
+the gain over text alone from +0.076 to +0.097 PR-AUC (20/25 folds, p = 0.001), but it is only +0.021
 over the adopted pipeline at **p = 0.35**, so it does not displace it. The calibrator is fitted on a
 patient-grouped inner CV of the training split, never on the test fold. Platt leaves the branch's
 ROC-AUC bit-identical (0.6924), which is the check; isotonic ties runs of scores at this sample size
@@ -340,7 +340,7 @@ Laterality standardisation puts the chest wall on the left, so the axilla is the
 
 Mann-Whitney **p = 0.014**. This complicates the "axilla is out of frame" reading, but do not lean on
 it: a frozen-probe head on identical features produces CAMs agreeing only at median Spearman 0.340.
-Overlays are patient images and are **not committed** — `python -m src.gradcam --render <dir>`.
+Overlays are patient images and are **not committed**: `python -m src.gradcam --render <dir>`.
 
 **Tuning the text branch does not help, and measuring that gave us a selection bias.** Six settings
 (`sublinear_tf`, `min_df`, `max_df`, n-gram range, stop words, `C`) were never searched. Searched two
@@ -357,7 +357,7 @@ Nested is 0.008 *below* baseline (8/25 folds, p = 0.26), and fusing it in drops 
 breasts it ranks differences smaller than its own noise. Keep the adopted settings.
 
 The gap between flat and nested, **+0.023 PR-AUC**, is what one round of tuning on the reported folds
-buys for free — the same size as differences this project declines to claim elsewhere. Reproduce:
+buys for free, the same size as differences this project declines to claim elsewhere. Reproduce:
 `python -m src.text_tuning` (~17 min CPU, or `--flat-only` for ~3 min).
 
 Build a cache before raising the input (`python -m src.images --size N`); the dataset now raises
@@ -367,18 +367,18 @@ Late fusion, resnet50 at **768 px**, paired per-fold against text alone:
 
 | Combiner | ROC-AUC | PR-AUC | Δ PR-AUC | Folds better | p |
 | -------- | ------- | ------ | -------- | ------------ | - |
-| text only | 0.801 ± 0.085 | 0.693 ± 0.113 | — | — | — |
+| text only | 0.801 ± 0.085 | 0.693 ± 0.113 | n/a | n/a | n/a |
 | image only | 0.645 ± 0.109 | 0.605 ± 0.119 | −0.087 | 7/25 | 0.030 |
 | **`mean`** | **0.829 ± 0.068** | **0.768 ± 0.082** | **+0.076** | **23/25** | **<0.001** |
 | `stack_lr` | 0.811 ± 0.082 | 0.727 ± 0.107 | +0.034 | 17/25 | 0.007 |
 
 **Imaging adds signal text does not have**, even though the image branch alone is much the weaker:
-+0.076 PR-AUC on 23 of 25 folds. Quote `mean` — it fits nothing, so it is both the strongest and the
++0.076 PR-AUC on 23 of 25 folds. Quote `mean`: it fits nothing, so it is both the strongest and the
 most deployable; its one weakness is that it cannot reweight a mis-scaled branch, which is why
 `stack_lr` stays in the table. Improving the image branch from 384 to 768 px lifted `mean` from
 +0.052 to +0.076 and left `stack_lr` at +0.034, which is what a meta-learner starved of data looks
-like. `rank_mean` and `stack_lr_calibrated` are in the artifact but are **transductive** — they rank
-within the test fold — so they are not deployable and are not quoted.
+like. `rank_mean` and `stack_lr_calibrated` are in the artifact but are **transductive**: they rank
+within the test fold, so they are not deployable and are not quoted.
 
 Artifacts: `image_baseline_metrics.json` is the three-backbone 384 px comparison,
 `image_baseline_metrics_768.json` the adopted 768 px run, and `fusion_metrics.json` records which of
