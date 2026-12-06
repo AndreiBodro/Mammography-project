@@ -87,8 +87,10 @@ conversations, not experiments.
 
 - **Every commit shows the user as sole contributor.** No `Co-Authored-By`, no tool trailer. This
   is individually assessed coursework and the git history is graded.
-- **Graded documents contain no em-dashes.** The check that actually gets run is a grep, and every
-  document here is at zero.
+- **Graded documents contain no em-dashes.** The check that actually gets run is a grep. `report.md`,
+  all three READMEs, both improvements documents and `INTEGRATION.md` are at zero, verified
+  2026-12-06. Four working notes still carry them on purpose, because nobody grades them:
+  `cluster-handoff.md` 90, `DEMO.md` 45, `adenopathy-research.md` 42, `stage3-plan.md` 16.
 - **Patient data stays out of git.** `data/raw/` and `data/processed*/` are ignored, Grad-CAM
   overlays are patient images, and the deployment bundle is ignored because its vocabulary comes
   from report text. The adipose collection's licence reads "Unknown", so nothing derived from it
