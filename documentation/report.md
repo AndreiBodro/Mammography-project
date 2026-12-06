@@ -1,10 +1,10 @@
 # AI for Women's Health: Breast Cancer Detection in Mammograms
 
-**Technical report — MIRPR 2026–2027, Group 2**
+**Technical report: MIRPR 2026–2027, Group 2**
 
 | | |
 | --- | --- |
-| Project | Project 2 — *Identificarea cancerului de sân* (owner: dl. dr. Andrei Roman) |
+| Project | Project 2: *Identificarea cancerului de sân* (owner: dl. dr. Andrei Roman) |
 | Team | Andrei-Darius Bodrogean, Rareș-Andrei Bogdan, Alexandra Bochiș |
 | Stages covered | Stage 1 (basic application flow) and Stage 2 (intelligent algorithm + small data) |
 | Repository | `software-solution/` (code and data), `documentation/` (this report) |
@@ -36,7 +36,7 @@ for reasons intrinsic to the imaging modality:
   mass.
 - **A mammogram is a projection**, so overlapping anatomy creates structures that look like findings
   but are not.
-- **The visual difference between benign and malignant masses is subtle** — margin shape and
+- **The visual difference between benign and malignant masses is subtle**: margin shape and
   spiculation rather than anything obvious.
 
 Manual reading is therefore time-consuming and subject to human error and fatigue, which is precisely
@@ -82,7 +82,7 @@ a research prototype and is not a medical device.
 **How performance is measured.** Accuracy, precision, recall and F1 on the abnormal class, plus
 ROC-AUC across decision thresholds. **Recall is the primary metric.** The two error types are not
 equally costly: a false negative is a missed cancer, whereas a false positive costs an additional
-imaging round. A summary that weighted them equally — plain accuracy alone — would be clinically
+imaging round. A summary that weighted them equally (plain accuracy alone) would be clinically
 misleading.
 
 ### 2.3 Application functionality (stage 1)
@@ -112,7 +112,7 @@ stage 5.
 
 Six works, grouped by the two architecture families the project brief directs us towards. For each
 we record the data used, the method, the reported performance, the libraries and whether code is
-published — the five things the course asks for.
+published: the five things the course asks for.
 
 | # | Work | Data | Method | Reported performance | Code |
 | --- | --- | --- | --- | --- | --- |
@@ -131,21 +131,21 @@ published — the five things the course asks for.
 > entry 7, which predicts the same outcome from the same kind of label; it is made in §3.1 and
 > §5.6 and it is the one a reader should hold this work to.
 
-#### Transformer architectures — foundational
+#### Transformer architectures: foundational
 
-**1. ViT — Dosovitskiy et al. (2020), *An Image is Worth 16x16 Words*, arXiv:2010.11929**
+**1. ViT: Dosovitskiy et al. (2020), *An Image is Worth 16x16 Words*, arXiv:2010.11929**
 
 Establishes that a pure transformer applied directly to sequences of image patches, with no
-convolutions, can match or beat state-of-the-art CNNs — *and* that it does so "while requiring
+convolutions, can match or beat state-of-the-art CNNs, *and* that it does so "while requiring
 substantially fewer computational resources to train." Introduces the patch-embedding + `[CLS]`
 token design our model uses. The crucial finding for us is the **dependency on pretraining scale**:
 ViT underperforms comparable CNNs when trained on ImageNet-1k alone and overtakes them only after
 large-scale pretraining. That is the direct justification for fine-tuning a pretrained checkpoint on
 180 images rather than training anything from scratch.
-*Technologies:* JAX/Flax officially; PyTorch weights via HuggingFace `transformers` — which is the
+*Technologies:* JAX/Flax officially; PyTorch weights via HuggingFace `transformers`, which is the
 route we take. *Code:* [google-research/vision_transformer](https://github.com/google-research/vision_transformer).
 
-**2. DeiT — Touvron et al. (2020), *Training data-efficient image transformers*, arXiv:2012.12877**
+**2. DeiT: Touvron et al. (2020), *Training data-efficient image transformers*, arXiv:2012.12877**
 
 The most directly relevant of the foundational papers to a small-data project. It removes ViT's
 dependence on hundreds of millions of proprietary images: training on **ImageNet-1k only**, "on a
@@ -155,26 +155,26 @@ competitive with convnets. The lesson we borrow is that heavy augmentation and r
 more data alone, are what make transformers viable on limited data.
 *Technologies:* PyTorch, timm. *Code:* [facebookresearch/deit](https://github.com/facebookresearch/deit).
 
-**3. CrossViT — Chen, Fan & Panda (2021), ICCV**
+**3. CrossViT: Chen, Fan & Panda (2021), ICCV**
 
 A dual-branch transformer that processes small-patch and large-patch tokens in separate branches and
 fuses them by cross-attention, with a token-fusion module that keeps complexity **linear** rather
 than quadratic. The authors report outperforming DeiT "by a large margin of 2%" on ImageNet-1k for a
 small to moderate increase in FLOPs and parameters. Relevant because mammographic findings occur at
-radically different scales — our own data shows lesion radii spanning 20–2355 px (§4.2) — which is
+radically different scales (our own data shows lesion radii spanning 20–2355 px, §4.2), which is
 precisely the multi-scale problem CrossViT targets, and a candidate architecture for stage 4.
 *Technologies:* PyTorch. *Code:* [IBM/CrossViT](https://github.com/IBM/CrossViT).
 
-#### Transformer architectures — applied to mammography
+#### Transformer architectures: applied to mammography
 
-**4. MammoViT — Al Mansour, Alshomrani, Alfahaid & Almutairi (2025), *Diagnostics* 15(3), 285, DOI 10.3390/diagnostics15030285**
+**4. MammoViT: Al Mansour, Alshomrani, Alfahaid & Almutairi (2025), *Diagnostics* 15(3), 285, DOI 10.3390/diagnostics15030285**
 
 The closest work to ours, and the most instructive. A **hybrid**: a pretrained **ResNet50** extracts
 2048-dimensional hierarchical features, which are reshaped into non-overlapping patches with
 positional encodings and passed to a **Vision Transformer** for long-range dependencies. Trained on
 the **KAU-BCMD** dataset (King Abdulaziz University; 1416 patient cases, 5662 mammography images in
-DICOM) for **four-class BI-RADS** classification. The class distribution is severely imbalanced —
-BI-RADS 1: 1865 images, BI-RADS 3: 387, BI-RADS 4: 102, BI-RADS 5: 24 — which the authors correct
+DICOM) for **four-class BI-RADS** classification. The class distribution is severely imbalanced
+(BI-RADS 1: 1865 images, BI-RADS 3: 387, BI-RADS 4: 102, BI-RADS 5: 24), which the authors correct
 with **SMOTE**. Optimised with Keras Tuner and validated by **5-fold cross-validation** with early
 stopping; images standardised to 224x224 RGB.
 *Reported:* **97.44% accuracy** across four BI-RADS categories.
@@ -183,8 +183,8 @@ stopping; images standardised to 224x224 RGB.
 
 **Why this matters for our design.** MammoViT does *not* feed whole downsampled mammograms to a
 transformer; it puts a convolutional feature extractor in front. That is independent support for the
-resolution limitation we measured in §4.7 — at 224x224, 38% of our annotated lesions are smaller
-than a single ViT patch — and it points at the most promising stage 4 change.
+resolution limitation we measured in §4.7 (at 224x224, 38% of our annotated lesions are smaller
+than a single ViT patch), and it points at the most promising stage 4 change.
 
 **5. Gutierrez-Cardenas (2024), *Breast Cancer Classification Through Transfer Learning with Vision Transformer, PCA, and Machine Learning Models*, IJACSA 15(4), DOI 10.14569/ijacsa.2024.01504104**
 
@@ -210,7 +210,7 @@ correlation** between feature vectors. The model is configured by ablation study
 optimisation**, then evaluated at several correlation thresholds to find the shallowest effective
 graph, with **k-fold cross-validation** for consistency. A HOG-descriptor baseline over whole images
 is used as a control.
-*Data:* the public **BUSI** dataset — 780 PNG ultrasound images, average resolution ~500x500,
+*Data:* the public **BUSI** dataset, 780 PNG ultrasound images, average resolution ~500x500,
 split normal / benign / malignant (the benign-vs-malignant task uses 647 of them).
 *Reported:* at a correlation threshold of 0.95, **99.48% test accuracy, precision and recall of
 100%, F1 99.28%**, while removing 85.5% of graph edges; the HOG-feature control reaches 86.91%.
@@ -294,7 +294,7 @@ Three differences matter more than the AUCs:
 
 **Architecture.** Client–server. The browser posts images directly to the FastAPI backend (CORS
 enabled); the backend runs inference and returns JSON. Nothing is persisted and there is no
-authentication — appropriate for a prototype handling no real patient data.
+authentication, appropriate for a prototype handling no real patient data.
 
 ---
 
@@ -302,11 +302,11 @@ authentication — appropriate for a prototype handling no real patient data.
 
 ### 4.1 Dataset
 
-**DMID — Digital Mammography Dataset for Breast Cancer Diagnosis**, obtained from its
+**DMID (Digital Mammography Dataset for Breast Cancer Diagnosis)**, obtained from its
 [HuggingFace mirror](https://huggingface.co/datasets/MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset).
 
 The brief lists MIAS, DDSM, INbreast and DBT. We selected DMID because it uses the **same annotation
-schema as mini-MIAS** — per-finding type, severity, centre coordinates and radius — while being
+schema as mini-MIAS** (per-finding type, severity, centre coordinates and radius) while being
 reliably available: the official MIAS host (`peipa.essex.ac.uk`) was unreachable during development
 (DNS resolved, port 80 timed out). DMID additionally publishes **269 pixel-level ROI masks**, which
 mini-MIAS does not, and which we used to validate the annotation geometry.
@@ -337,7 +337,7 @@ Full analysis in `software-solution/ai/notebooks/01_eda.ipynb`. Findings that sh
 2. **Lesion size varies by two orders of magnitude** (radius 20–2355 px, median 252). The model must
    be scale-tolerant, which motivates scale augmentation.
 3. **Background tissue is heavily skewed** (`G` 548, `F` 78, `D` 19 findings). It is reported
-   descriptively but is *not* used as a stratification variable — stratifying on a variable with one
+   descriptively but is *not* used as a stratification variable: stratifying on a variable with one
    dominant level gains nothing and shrinks the usable pool.
 4. **Coverage is complete.** All 510 referenced images are published, so no annotation is wasted.
 
@@ -349,7 +349,7 @@ Both would have silently corrupted the labels if taken on trust:
   folder agree.
 - **The Y coordinate origin.** mini-MIAS, whose column schema DMID reuses, measures **Y from the
   bottom**; image arrays are indexed from the top. Had DMID inherited that convention and we ignored
-  it, every risk region would have been mirrored vertically — plausible-looking and consistently
+  it, every risk region would have been mirrored vertically, plausible-looking and consistently
   wrong. Comparing each annotation centre against the **centroid of the published ROI mask** for 14
   single-finding images favoured the top-left reading in **14 of 14 cases**, with mean error below 1%
   of image size. **Conclusion: DMID uses the standard top-left origin; no flip is applied.**
@@ -387,7 +387,7 @@ Motivation:
 
 **Freezing strategy.** Fine-tuning 85.8M parameters on 126 images would overfit immediately. We
 freeze the patch embedding and the lower encoder blocks and train only the **top 2 of 12 encoder
-blocks, the final layer norm and the new classification head** — **14,178,818 of 85,800,194
+blocks, the final layer norm and the new classification head**: **14,178,818 of 85,800,194
 parameters (16.5%)**. This is the standard small-data recipe and keeps training tractable on CPU.
 
 **Augmentation**, each transform justified by the imaging domain rather than taken by default:
@@ -406,7 +406,7 @@ than the augmentation draw.
 **Split.** 70/15/15 train/validation/test, stratified **per class**. Stratification is not a
 formality at this size: a global random split of 180 images can easily leave one class badly
 under-represented in a 26-image test set, making the test metrics mostly noise. The split is seeded
-and reproducible, and is leak-free **at image level** — no image appears in two splits.
+and reproducible, and is leak-free **at image level**: no image appears in two splits.
 
 > **Correction.** An earlier draft of this section claimed the split "is asserted to be leak-free"
 > without that qualifier, which overstated it. The split keys on `image_id` and stratifies by class;
@@ -467,13 +467,13 @@ Measured on the held-out test split, using the checkpoint with the best validati
 
 The model catches **11 of 13** abnormal cases and misses 2. The dominant error is the opposite one:
 **5 of 13 normal images are wrongly flagged**, which is why precision (0.688) trails recall (0.846).
-For a screening-support tool this is the preferable direction to err — a flagged normal costs a
-second look, a missed cancer does not get one — but it is a real limitation, not a design choice we
+For a screening-support tool this is the preferable direction to err (a flagged normal costs a
+second look, a missed cancer does not get one), but it is a real limitation, not a design choice we
 can claim credit for.
 
 #### Effect of the training schedule
 
-Training was first run for 15 epochs, at which point the training loss was still falling — the model
+Training was first run for 15 epochs, at which point the training loss was still falling: the model
 was **underfitting, not overfitting**. Extending the schedule to 40 epochs (which also stretches the
 cosine learning-rate decay) improved every threshold-dependent metric:
 
@@ -487,7 +487,7 @@ cosine learning-rate decay) improved every threshold-dependent metric:
 
 The gain came entirely from better separation of the *normal* class (true negatives rose from 6 to
 8); recall was unchanged. Training loss converged from 0.70 to ~0.22 and plateaued by epoch 30, while
-validation AUC peaked at epoch 13 and then drifted down — so the useful training window is roughly
+validation AUC peaked at epoch 13 and then drifted down, so the useful training window is roughly
 the first 15 epochs of a 40-epoch schedule, and best-checkpoint selection on validation AUC is what
 captures it. Simply training longer is not the lesson; the learning-rate schedule is.
 
@@ -509,7 +509,7 @@ Stated plainly, because at this sample size overclaiming would be the easiest mi
   are too small here to separate.
 - **One dataset, one population.** DMID alone cannot establish generalisation.
 
-#### The resolution ceiling — the most actionable limitation
+#### The resolution ceiling: the most actionable limitation
 
 Beyond sample size, there is a concrete architectural mismatch we were able to quantify. ViT-Base/16
 divides its 224x224 input into 16x16 patches. Measuring the annotated lesions in our sample after
@@ -529,7 +529,7 @@ what the comparable literature works around: MammoViT combines a ResNet50 featur
 transformer rather than feeding whole low-resolution images to it.
 
 **Implication for stage 4:** the highest-value improvement is not more data or more epochs but
-**higher effective resolution** — tiling each mammogram into patches at native resolution and
+**higher effective resolution**: tiling each mammogram into patches at native resolution and
 classifying or aggregating over them, and/or a backbone with a finer patch size.
 
 ---
@@ -562,9 +562,9 @@ Three consequences follow, and each is a design constraint rather than a prefere
 
 ### 5.2 Dataset and cohort
 
-The **RDBMC** collection (Kaggle, CC BY 4.0, "dense" breast composition) — Romanian mammograms with
-paired free-text reports, which is what makes the two-branch comparison below possible at all. Of
-448 breasts, the cohort selection leaves **114 breasts from 110 patients, 43 positive (37.7%)**,
+The **RDBMC** collection (Kaggle, CC BY 4.0, "dense" breast composition) holds Romanian mammograms
+with paired free-text reports, which is what makes the two-branch comparison below possible at all.
+Of 448 breasts, the cohort selection leaves **114 breasts from 110 patients, 43 positive (37.7%)**,
 excluding **329 not malignant** and **5 whose adenopathy was not assessed**. 494 2D mammograms back
 those breasts.
 
@@ -580,7 +580,7 @@ additionally recorded as "Unknown", so nothing derived from it is redistributabl
 
 ### 5.3 Methodology
 
-**Splits.** 5 × 5 repeated **`StratifiedGroupKFold`**, grouped on a namespaced patient id —
+**Splits.** 5 × 5 repeated **`StratifiedGroupKFold`**, grouped on a namespaced patient id, giving
 25 evaluations per configuration. This is the fix for the defect §4.5 corrects: grouping is on the
 patient, so no patient's two breasts can straddle the train/test boundary. The namespacing matters
 because both collections number patients from `0001` and 203 of the 4-digit ids appear in both
@@ -608,7 +608,7 @@ TF-IDF over the Romanian report text, with a logistic regression and a random fo
 | TF-IDF + random forest | 0.786 ± 0.096 | 0.637 ± 0.130 | 0.709 | 0.730 |
 
 **These figures are after removing the answer from the input.** A radiology report routinely states
-the nodal finding in words, so any sentence mentioning the nodes is scrubbed before vectorising —
+the nodal finding in words, so any sentence mentioning the nodes is scrubbed before vectorising,
 replaced by an empty marker, so that neither a redaction token nor the *number* of removed sentences
 can be learned. The cost of that honesty is measurable, and it is the direction that confirms the
 leak was real:
@@ -618,7 +618,7 @@ leak was real:
 | Nodal sentences scrubbed (**reported**) | 0.801 | **0.693** | 0.729 |
 | Unscrubbed (**not** reported) | 0.797 | 0.735 | 0.548 |
 
-Scrubbing costs **0.042 PR-AUC** while leaving ROC-AUC essentially unchanged — the removed sentences
+Scrubbing costs **0.042 PR-AUC** while leaving ROC-AUC essentially unchanged: the removed sentences
 were contributing precision on the positives specifically, which is what a direct statement of the
 label looks like. We quote the scrubbed row.
 
@@ -642,7 +642,7 @@ outer folds and keeps the best, which is what tuning on the reported folds produ
 | Flat best of 288, optimistic | 0.7075 |
 
 **Tuning does not help.** The nested estimate is 0.008 *below* the baseline, better on 8 of 25 folds,
-p = 0.26 — indistinguishable from the settings it was meant to improve, and if anything slightly
+p = 0.26, indistinguishable from the settings it was meant to improve, and if anything slightly
 worse. Fusing it in makes the project's central result weaker rather than stronger: `mean` falls from
 0.768 to 0.744 and the gain over text alone from +0.076 (23/25 folds) to +0.059 (19/25). The adopted
 settings stay.
@@ -659,7 +659,7 @@ accent stripping scored 0.658, so those three are worth 0.035 PR-AUC between the
 **The by-product is the more valuable number.** Flat best minus nested is **+0.023 PR-AUC**, which is
 what one round of selection on these folds buys you for free. It is an upper bound for a large grid
 rather than a per-choice figure, but it is the first direct measurement of a bias §5.8 could
-previously only argue about — and it is the same size as the 0.021 difference §5.6 declined to claim
+previously only argue about, and it is the same size as the 0.021 difference §5.6 declined to claim
 between the adopted pipeline and the calibrated one. A difference that small is the size of the
 artefact a single tuning pass introduces, which is the strongest argument available for having left
 the headline alone. Reproduce with `python -m src.text_tuning`.
@@ -668,14 +668,14 @@ the headline alone. Reproduce with `python -m src.text_tuning`.
 
 All three backbones are used as **linear probes**: ImageNet weights frozen, a fresh linear head on
 the pooled features (`--trainable-blocks 0`). With 114 training images per fold this is the only
-defensible setting — and it must stay fixed across backbones, because unfreezing even one block
+defensible setting, and it must stay fixed across backbones, because unfreezing even one block
 unfreezes **63.7%** of ResNet-50 against **1.6%** of EfficientNetV2-S, which is not a like-for-like
 architecture comparison.
 
 #### The failure, and what it cost to diagnose
 
 The first runs of this branch scored **below chance**, and the project's standing explanation was
-undertraining — a short smoke run had given 0.433 on roughly 14 gradient steps. That explanation was
+undertraining: a short smoke run had given 0.433 on roughly 14 gradient steps. That explanation was
 wrong, and the way it was wrong is the most transferable thing in this report.
 
 Running the full 5 × 5 harness at 30 and 60 epochs did not rescue the number; it confirmed the
@@ -686,7 +686,7 @@ not a sample size.
 
 The cause: **`requires_grad = False` does not freeze a BatchNorm layer.** A BatchNorm layer's
 `running_mean` and `running_var` are *buffers*, not parameters, so the standard freezing idiom leaves
-them untouched — and under `model.train()` they keep updating. ResNet-50's **53** `BatchNorm2d`
+them untouched, and under `model.train()` they keep updating. ResNet-50's **53** `BatchNorm2d`
 layers were therefore re-estimating themselves from 16-image mammogram batches (five epochs alone
 moved `running_mean` by a median of **5.7%**), so the head trained against batch statistics and was
 then evaluated, under `model.eval()`, against drifted running ones.
@@ -704,13 +704,13 @@ transforms.
 | Frozen trunk, BatchNorm still updating (**bug**) | 0.458 ± 0.108 | 0.426 |
 | Genuinely frozen (`set_train_mode`) | **0.598 ± 0.116** | **0.555** |
 | scikit-learn probe on the same frozen features (control) | 0.630 ± 0.090 | 0.597 |
-| Calibrated null (20 label shuffles) | 0.513 ± 0.087 | — |
+| Calibrated null (20 label shuffles) | 0.513 ± 0.087 | n/a |
 
 Two notes on severity. First, the bug is **architecture-dependent**: ResNet-50 and EfficientNetV2-S
 use BatchNorm and were affected, ConvNeXt-Tiny uses LayerNorm, holds no running statistics, and was
 not. Had it survived into the comparison below, it would have depressed two of three backbones and
 read as a credible architecture finding. Second, the project had a careful reflex for results that
-looked **too good** — the whole of §5.2 and §5.4 is leakage control — and no matching reflex for a
+looked **too good** (the whole of §5.2 and §5.4 is leakage control) and no matching reflex for a
 result that looked implausibly **bad**. A below-chance number is just as strong evidence of a
 pipeline defect as a suspiciously high one.
 
@@ -726,7 +726,7 @@ Because the three runs share identical folds, they can be compared **paired**, w
 | **30 epochs** (adopted) | 0.593 ± 0.116 | 0.552 ± 0.117 | 4 / 25 |
 | 60 epochs | 0.598 ± 0.116 | 0.555 ± 0.119 | 5 / 25 |
 
-The means alone would not justify a choice — the 0.018 ROC-AUC spread across all three is about a
+The means alone would not justify a choice: the 0.018 ROC-AUC spread across all three is about a
 fifth of the fold-to-fold standard deviation. The paired test is what decides it: 15 → 30 is a real
 if small PR-AUC gain (+0.017, better on 18 of 25 folds, Wilcoxon p = 0.012), while 30 → 60 is
 indistinguishable from zero (+0.003, p = 0.40) for double the compute. **30 epochs** is adopted, and
@@ -735,7 +735,7 @@ no overfitting is visible beyond it.
 #### Headline comparison
 
 Three ImageNet backbones, identical protocol, identical folds, 30 epochs, head only. The right-hand
-column is the comparison that matters — each backbone against the calibrated null of 0.513, paired
+column is the comparison that matters, each backbone against the calibrated null of 0.513, paired
 per fold:
 
 | Linear probe at 384 px, 5 × 5 folds | ROC-AUC | PR-AUC | Folds above null | p vs null |
@@ -752,7 +752,7 @@ protocol at this sample size can resolve.
 What the table does establish is weaker and more useful: **the image branch carries real but modest
 signal.** ResNet-50 clears the null convincingly (p = 0.004), ConvNeXt-Tiny clears it, and
 EfficientNetV2-S does not reach significance. ResNet-50 is adopted as the image branch on that
-criterion — significance against the null, which is a property of the branch alone and so cannot
+criterion: significance against the null, which is a property of the branch alone and so cannot
 bias the fusion comparison in §5.6. Choosing instead on the 0.0013 PR-AUC margin would be fitting
 noise.
 
@@ -766,8 +766,8 @@ run in the epoch sweep above (maximum per-fold difference 0.0), confirming that 
 folds, initialisation and augmentation together.
 
 All three backbones were compared at 384 px, the resolution the preprocessing cache was built for.
-The next subsection raises it, and the figures quoted for the adopted image branch from here on —
-including in §5.6 — are the 768 px ones.
+The next subsection raises it, and the figures quoted for the adopted image branch from here on,
+including in §5.6, are the 768 px ones.
 
 
 
@@ -787,7 +787,7 @@ clearing it at p = 0.0001.
 
 **One confound had to be removed before that could be claimed.** 768 px is four times the
 activations, which did not fit in the 8 GB GPU at the original batch size, so the 768 px run used
-batch 8 against the 384 px run's batch 16 — resolution and batch size moved together, and a smaller
+batch 8 against the 384 px run's batch 16: resolution and batch size moved together, and a smaller
 batch means more gradient steps and noisier updates, which can act as regularisation on 114 training
 images. Re-running 384 px at batch 8 separates them:
 
@@ -796,12 +796,12 @@ images. Re-running 384 px at batch 8 separates them:
 | Batch 16 → 8, at 384 px | −0.008 | −0.002 | 0.28 / 0.40 |
 | **384 px → 768 px, at batch 8** | **+0.059** | **+0.055** | **0.006 / 0.010** |
 
-The batch size contributes nothing — slightly negative, and far from significance. **The whole gain
+The batch size contributes nothing: slightly negative, and far from significance. **The whole gain
 is resolution**, and the batch change had been marginally *masking* it.
 
 This is the same conclusion §4.7 reached for stage 2 by a different route and on a different
 architecture: there, 38% of annotated lesions were smaller than a single ViT patch at 224 px. Two
-tasks, two backbones, two kinds of evidence, one answer — up to 768 px, whole-image downsampling,
+tasks, two backbones, two kinds of evidence, one answer: up to 768 px, whole-image downsampling,
 not model capacity or dataset size, is this project's binding constraint.
 
 #### The curve turns over at 1536 px
@@ -823,13 +823,13 @@ batch 4 to fit in 8 GB, so by the rule just established it was paired with a 768
 
 The batch size again does nothing, so the loss is all resolution. It is both larger and more
 consistent than the gain it reverses: worse on 22 of 25 folds, against 768 px being better on 18 of
-25. The branch is not merely weaker at 1536 px but close to degenerate — on PR-AUC it clears the
+25. The branch is not merely weaker at 1536 px but close to degenerate: on PR-AUC it clears the
 calibrated null on 13 of 25 folds (p = 0.46) against 768 px's 20 of 25 (p = 0.001), recall falls
 monotonically with resolution (0.429 → 0.387 → 0.303 → 0.125), and accuracy at 1536 px (0.617) lands
 just below what a constant "negative" predictor scores (0.623).
 
 **A hypothesis, tested and rejected.** ResNet-50 downsamples by 32, so the final feature map is
-12 × 12 at 384 px, 24 × 24 at 768 px and 48 × 48 at 1536 px — 144, 576 and 2304 positions — and the
+12 × 12 at 384 px, 24 × 24 at 768 px and 48 × 48 at 1536 px (144, 576 and 2304 positions), and the
 model sees it only after global average pooling. The natural explanation was dilution: past some
 size, averaging a locally-concentrated finding over more positions costs more than the extra detail
 buys. That predicts max pooling, which keeps the strongest response per channel and so cannot
@@ -862,8 +862,8 @@ unaffected, since the adopted image branch did not change.
 The same experiment turned up something the pooling question had obscured, which §5.5's probe control
 makes unavoidable: the probe reaches **0.670 PR-AUC at 768 px against the trained head's 0.605**, and
 beats it at every resolution (0.597 against 0.552 at 384 px, 0.611 against 0.534 at 1536 px). Two
-readings follow. The 1536 px collapse is *both* representational and optimisational — the
-representation loses 0.059 and the trained head loses 0.073 — so the head is not merely inheriting a
+readings follow. The 1536 px collapse is *both* representational and optimisational: the
+representation loses 0.059 and the trained head loses 0.073, so the head is not merely inheriting a
 worse input. And a closed-form regularised fit is a better estimator than SGD on a linear head at
 every resolution we have tried, which §5.5 noted at 384 px and treated as a curiosity. §5.6 reports
 what happens when the branch is swapped.
@@ -917,7 +917,7 @@ rescued a positive the text missed, mass sits upper-left (0.466); on the worst m
 skin line instead (0.166, below uniform).
 
 An independent version of the same test avoids saliency entirely. If nodal evidence comes from the
-axilla, MLO views should outperform CC views. They do, ROC 0.646 against 0.509 — but on 27 CC
+axilla, MLO views should outperform CC views. They do, ROC 0.646 against 0.509, but on 27 CC
 breasts holding 5 positives, which resolves nothing. The test is underpowered rather than negative,
 and PR-AUC cannot be compared across those rows at all because the two subsets have different
 prevalence (37.7% against 18.5%).
@@ -998,7 +998,7 @@ logistic regression **inside each training fold**.
 
 | Combiner (ResNet-50 at 768 px) | ROC-AUC | PR-AUC | Δ PR-AUC vs text | Folds better | p |
 | --- | --- | --- | --- | --- | --- |
-| Text only | 0.801 ± 0.085 | 0.693 ± 0.113 | — | — | — |
+| Text only | 0.801 ± 0.085 | 0.693 ± 0.113 | n/a | n/a | n/a |
 | Image only | 0.645 ± 0.109 | 0.605 ± 0.119 | −0.087 | 7 / 25 | 0.030 |
 | **`mean`** (quoted) | **0.829 ± 0.068** | **0.768 ± 0.082** | **+0.076** | **23 / 25** | **<0.001** |
 | `stack_lr` | 0.811 ± 0.082 | 0.727 ± 0.107 | +0.034 | 17 / 25 | 0.007 |
@@ -1006,8 +1006,8 @@ logistic regression **inside each training fold**.
 | `stack_lr_calibrated` | 0.816 ± 0.073 | 0.741 ± 0.096 | +0.048 | 20 / 25 | 0.003 |
 
 **Imaging adds signal the report does not contain, and this is the stage's main result.** The image
-branch alone remains clearly the weaker of the two — 0.087 PR-AUC behind text, losing on 18 of 25
-folds — yet averaging the two beats text alone by **+0.076 PR-AUC on 23 of 25 folds (p < 0.001)**.
+branch alone remains clearly the weaker of the two (0.087 PR-AUC behind text, losing on 18 of 25
+folds), yet averaging the two beats text alone by **+0.076 PR-AUC on 23 of 25 folds (p < 0.001)**.
 A weak branch that is wrong in *different places* from a strong one is still worth having, which is
 the whole argument for fusion; here it is measured rather than assumed.
 
@@ -1015,11 +1015,11 @@ Three honest qualifications:
 
 - **The combiner that fits nothing wins, and the gap widened as the image branch improved.** Plain
   probability averaging gains +0.076 where the fitted meta-learner gains +0.034. Measured against the
-  384 px image branch, those figures were +0.052 and +0.037 — so improving the image branch helped
+  384 px image branch, those figures were +0.052 and +0.037, so improving the image branch helped
   `mean` substantially and left `stack_lr` almost unchanged. At this size that ordering is what one
   should expect: `stack_lr` spends ~90 breasts per fold estimating two coefficients it barely needs,
   and that estimation cost does not shrink when the inputs get better. `mean` is quoted as primary
-  because it is both the strongest and the most deployable — it fits nothing, so there is no
+  because it is both the strongest and the most deployable: it fits nothing, so there is no
   meta-learner to transfer and no dependence on the test fold.
 - **`mean` is not scale-invariant, which is the price of fitting nothing.** Averaging two
   probabilities assumes they are on roughly comparable scales; it has no coefficient with which to
@@ -1028,12 +1028,12 @@ Three honest qualifications:
   would need `stack_lr`, which is the argument for keeping both in the table.
 - **Two combiners are not deployable and are reported only for completeness.** `rank_mean` and
   `stack_lr_calibrated` rank or calibrate *within the test fold*, so a breast's score depends on
-  which other breasts happen to share its fold. That is not label leakage — no labels cross the
-  boundary — but it is transductive, and a deployed system scoring one breast at a time could not
+  which other breasts happen to share its fold. That is not label leakage (no labels cross the
+  boundary), but it is transductive, and a deployed system scoring one breast at a time could not
   reproduce it. `stack_lr_calibrated` reaching +0.048 (p = 0.003) is therefore not a result we claim.
 
 **Robustness to the backbone choice.** Since §5.5 could not separate the three backbones, the fusion
-result should not depend on which one feeds it. It does not — measured at 384 px, where all three
+result should not depend on which one feeds it. It does not, as measured at 384 px, where all three
 backbones were run:
 
 | Image branch (384 px) | Δ PR-AUC (`stack_lr`) | Folds better | p |
@@ -1482,13 +1482,13 @@ modelling:
 
 - **The axilla is frequently not in the image.** A standard CC or MLO view is taken to show the
   breast; the axillary nodes are at the edge of the field or outside it. The image branch is
-  therefore partly being asked to infer nodal status from the *primary tumour's* appearance — a real
+  therefore partly being asked to infer nodal status from the *primary tumour's* appearance: a real
   signal, since size and spiculation correlate with nodal spread, but an indirect one. It is a
   property of the data, not of the backbone. Several results complicate any claim that this *fully*
   explains the ceiling. If the branch were limited only by the axilla being absent from the frame,
   sharpening the frame should not have helped as much as it did. The saliency analysis in §5.5
   finds CAM mass concentrated on the upper-left corner, where the axilla would be, significantly
-  more for positives than negatives (p = 0.014) — though that map is only weakly robust to which
+  more for positives than negatives (p = 0.014), though that map is only weakly robust to which
   linear head produces it, so it qualifies the claim rather than overturning it. Against a tissue
   control the branch also sits +0.138 higher in the frame than the tissue it is looking at, on 99
   of 114 MLO images, and its attention is unrelated to the annotated tumour quadrant (p = 0.51).
@@ -1519,7 +1519,7 @@ modelling:
   touched once. §5.4 puts a number on what that is worth: selecting the best of 288 text
   configurations on these folds inflates the estimate by **+0.023 PR-AUC** over the nested estimate.
   Our pipeline made four such choices among two or three options each, so the bias here should be
-  smaller than that bound — but it is of the same order as several differences this report discusses,
+  smaller than that bound, but it is of the same order as several differences this report discusses,
   and the fused 0.768 is better read as the top of a plausible range than as its centre.
 - **The text branch's ceiling is a human, not a model.** The report was written by the radiologist
   who also determined the label, from the same examination. Even with nodal sentences scrubbed, the
@@ -1540,7 +1540,7 @@ modelling:
 - **The image branch is not the best estimator available on its own features, and we cannot prove the
   better one is better end to end.** A closed-form regularised fit beats the trained head at every
   resolution tried, by 0.065 PR-AUC at the adopted 768 px (p = 0.009). Calibrating it in-fold then
-  lifts the fused result to 0.789 against the adopted 0.768 — but at p = 0.35, so the two pipelines
+  lifts the fused result to 0.789 against the adopted 0.768, but at p = 0.35, so the two pipelines
   are indistinguishable here (§5.6). We quote the lower number because the margin is unresolvable,
   not because we think it is the better pipeline. This is the clearest case in the project of the
   cohort size, not the modelling, setting the limit on what can be concluded.
@@ -1593,7 +1593,7 @@ returns:
 }
 ```
 
-Risk-area coordinates are normalised to `[0,1]` relative to image size — the same convention the
+Risk-area coordinates are normalised to `[0,1]` relative to image size, the same convention the
 annotation pipeline produces, which is what will make stage 5 integration a substitution rather than
 a rewrite. `GET /api/v1/health` returns `{"status": "ok"}`. Non-PNG/JPEG uploads return HTTP 415.
 
@@ -1605,7 +1605,7 @@ Stage 1 delivers the complete application flow with a hard-coded prediction, as 
 requires. Stage 2 delivers a real learned model: a pretrained ViT fine-tuned on 180 real mammograms,
 with a verified data pipeline, a reproducible stratified split, and an evaluation that reports the
 metrics appropriate to a screening task rather than accuracy alone. It reaches **73.1% accuracy and
-0.846 recall** on a held-out test split, against a 50% chance baseline on this balanced task — a
+0.846 recall** on a held-out test split, against a 50% chance baseline on this balanced task: a
 modest but genuine result, and one we can explain rather than merely report (§4.7). Stage 3 then
 changes the question rather than the model, and in doing so delivers the project's first measured
 multi-modal result (§5.6).
@@ -1615,24 +1615,24 @@ against pixel-level masks and is expressed in the same normalised coordinate sys
 risk overlay already consumes.** Localisation is therefore an extension, not a redesign.
 
 **Stage 3 (delivered, §5).** Rather than retrain the stage-2 classifier, stage 3 takes on the
-clinically later question — **axillary adenopathy** in a breast with a known tumour — on a dataset
+clinically later question (**axillary adenopathy** in a breast with a known tumour) on a dataset
 with paired Romanian reports, and replaces the single stratified split with **5 × 5 repeated
 `StratifiedGroupKFold` grouped on the patient**, which removes the leakage this report corrects in
 §4.5. Three results stand out:
 
 - **Text reaches 0.801 ± 0.085 ROC-AUC / 0.693 ± 0.113 PR-AUC** after scrubbing every sentence that
   mentions the nodes, so the number is not a restatement of the label.
-- **Combining text with imaging beats text alone** — **+0.076 PR-AUC on 23 of 25 folds (p < 0.001)**
-  — even though the image branch alone (0.645) remains clearly the weaker of the two. This is the
-  stage's central finding, and the combiner that achieves it fits nothing at all.
+- **Combining text with imaging beats text alone**, by **+0.076 PR-AUC on 23 of 25 folds
+  (p < 0.001)**, even though the image branch alone (0.645) remains clearly the weaker of the two.
+  This is the stage's central finding, and the combiner that achieves it fits nothing at all.
 - **Input resolution, not architecture or sample size, is the binding constraint.** The three
   ImageNet backbones are statistically indistinguishable from one another, while simply moving from
-  384 px to 768 px gained +0.055 PR-AUC with the batch-size confound controlled — the largest single
+  384 px to 768 px gained +0.055 PR-AUC with the batch-size confound controlled: the largest single
   improvement at this stage, and the same conclusion §4.7 reached independently for stage 2.
 
 The methodological lesson is worth more than any of the three. The image branch first scored *below*
-chance, which was initially attributed to undertraining; it was in fact a bug — frozen BatchNorm
-layers still updating their running statistics — and it was caught only by a control comparing two
+chance, which was initially attributed to undertraining; it was in fact a bug (frozen BatchNorm
+layers still updating their running statistics), and it was caught only by a control comparing two
 mathematically equivalent routes to the same model (§5.5). We had a careful reflex for results that
 looked too good and none for a result that looked implausibly bad.
 
@@ -1662,5 +1662,5 @@ overlay in the application meaningful.
 5. Gutierrez-Cardenas, J. (2024). *Breast Cancer Classification Through Transfer Learning with Vision Transformer, PCA, and Machine Learning Models.* International Journal of Advanced Computer Science and Applications, 15(4).
 6. Chowa, S. S., Azam, S., Montaha, S., Payel, I. J., Bhuiyan, M. R. I., Hasan, M. Z., & Jonkman, M. (2023). *Graph neural network-based breast cancer diagnosis using ultrasound images with optimized graph construction integrating the medically significant features.* Journal of Cancer Research and Clinical Oncology, 149(20), 18039–18064. DOI 10.1007/s00432-023-05464-w.
 7. Agyekum, E. A., Kong, W., Ren, Y. Z., Issaka, E., Baffoe, J., Xian, W., Tan, G., Xiong, C., Wang, Z., Qian, X., & Shen, X. (2025). *A comparative analysis of three graph neural network models for predicting axillary lymph node metastasis in early-stage breast cancer.* Scientific Reports, 15(1), 13918. DOI 10.1038/s41598-025-97257-z. **The closest published work to this project's stage-3 task**; see §3.1 entry 7 and the comparison in §5.6.
-8. DMID — Digital Mammography Dataset for Breast Cancer Diagnosis. HuggingFace: `MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset`.
-9. **RDBMC — Romanian Database of Mammographic Images, dense breast composition.** Kaggle. Licensed **CC BY 4.0**; used for the stage-3 adenopathy task (§5). The companion adipose collection (RABMC) is excluded from this report — see §5.2.
+8. DMID: Digital Mammography Dataset for Breast Cancer Diagnosis. HuggingFace: `MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset`.
+9. **RDBMC: Romanian Database of Mammographic Images, dense breast composition.** Kaggle. Licensed **CC BY 4.0**; used for the stage-3 adenopathy task (§5). The companion adipose collection (RABMC) is excluded from this report (see §5.2).
