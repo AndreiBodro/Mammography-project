@@ -126,7 +126,10 @@ published — the five things the course asks for.
 > **These numbers are not comparable to ours, and only partly to each other.** The datasets differ
 > (mammography vs ultrasound), the tasks differ (binary benign/malignant, binary normal/abnormal,
 > four-class BI-RADS), and the dataset sizes differ by an order of magnitude. Section 4.7 explains
-> why our own figures are not yet a basis for a SOTA comparison; that is stage 3's work.
+> why our stage-2 figures are not a basis for a SOTA comparison: a 26-image test set is a
+> feasibility check. **The comparison the project can make is for the stage-3 task**, against
+> entry 7, which predicts the same outcome from the same kind of label; it is made in §3.1 and
+> §5.6 and it is the one a reader should hold this work to.
 
 #### Transformer architectures — foundational
 
@@ -214,17 +217,66 @@ split normal / benign / malignant (the benign-vs-malignant task uses 647 of them
 *Technologies:* Spektral (GNNs in TensorFlow/Keras) is cited for the implementation; PyTorch
 Geometric is the other standard in this family. *Code:* not provided; the dataset is public.
 
-> **A caution worth recording.** As printed, these figures are mutually inconsistent: precision and
-> recall of exactly 100% would imply an F1 of 100% and perfect accuracy, yet accuracy is 99.48% and
-> F1 is 99.28%. The numbers are therefore rounded, per-class, or averaged in some unstated way. More
-> generally, several of the medical papers above report 97–99% on datasets of a few hundred to a few
-> thousand images, which is high enough to warrant checking how the splits were constructed before
-> treating them as targets. We note this not to dismiss the results but because stage 3 requires us
-> to compare against them, and a comparison against an unclear protocol is not a comparison.
+**7. Agyekum et al. (2025), *A comparative analysis of three graph neural network models for predicting axillary lymph node metastasis in early-stage breast cancer*, Scientific Reports 15(1), 13918, DOI 10.1038/s41598-025-97257-z**
 
-> **Additional candidate** (if a seventh is wanted): Agyekum et al. (2025), *A comparative analysis
-> of three graph neural network models for predicting axillary lymph node metastasis in early-stage
-> breast cancer*, Scientific Reports 15(1), 13918.
+**This is the closest published work to the task this project actually took on**, and it is the
+one entry here whose outcome variable is ours. It was listed as an optional extra in an earlier
+draft of this section, written before the stage-3 pivot made it the primary comparison.
+
+*Task:* predict **axillary lymph node metastasis** in early-stage breast cancer, with the label
+taken from **sentinel lymph node biopsy or axillary lymph node dissection**. That is our label,
+determined the same way.
+*Data:* a secondary analysis of the publicly released Zheng et al. (2020) cohort from Sun Yat-sen
+University Cancer Center. 1342 women were screened and **584 with malignant lesions** entered the
+analysis, one lesion each; **247 node-positive against 337 negative, a prevalence of 42.3%**.
+Randomly split 80/20 into **466 training and 118 test** patients, with metastatic rates of 42.3%
+and 42.4%.
+*Input:* **not images.** Univariate selection reduced the variables to **ten**: tumour size,
+tumour location, and eight coded **axillary ultrasound findings** describing the nodes themselves,
+such as a long-to-short axis ratio below 2, diffuse cortical thickening above 3 mm, a focal
+cortical bulge, effacement of the fatty hilum, a rounded hypoechoic node, and non-hilar cortical
+blood flow on colour Doppler.
+*Models:* a graph convolutional network, a graph attention network and a graph isomorphism
+network, over graphs built from those ten variables.
+*Reported, on the held-out test cohort:* **GCN AUC 0.77 (95% CI 0.69 to 0.84)**, GAT 0.70 (0.62 to
+0.77), GIN 0.64 (0.54 to 0.72).
+*Technologies:* PyTorch Geometric is the standard stack for this family. *Code:* not provided;
+the underlying data is public.
+
+**What the comparison with our §5 result is, and what it is not.** Our fused pipeline reaches
+ROC-AUC **0.829** with a patient-level bootstrap interval of [0.744, 0.899], against their best
+model's 0.77 [0.69, 0.84]. The intervals overlap heavily, so the honest statement is that **the
+two results are not distinguishable**, and anyone reading our higher point estimate as a win
+should note that their cohort is five times ours and their interval is narrower.
+
+Three differences matter more than the AUCs:
+
+- **They read the nodes; we are forbidden from doing so.** Eight of their ten inputs are
+  sonographic descriptions of the axillary lymph nodes, which is the finding being predicted
+  observed directly by a different modality. Our §5.4 deletes every sentence that mentions the
+  nodes from the report before the text branch sees it, precisely to avoid that. Reaching a
+  comparable AUC without nodal observations is the more interesting half of our result, and it is
+  the comparison this report should make rather than the raw numbers.
+- **One random split against 5 x 5 repeated grouped cross-validation.** Their 0.77 comes from a
+  single held-out 118-patient split. Our figure is a mean over 25 evaluations, which is a more
+  conservative estimator; on a single favourable split this project has seen the same pipeline
+  move by more than the difference between 0.77 and 0.829.
+- **Tabular graphs, not image graphs.** Their nodes are built from ten coded variables, so the
+  network never touches a pixel. This is worth knowing before adopting the brief's GNN suggestion:
+  the published GNN result on our exact task is a model over a spreadsheet, which is much closer
+  to our refused `tabular_baseline` and `pathology_baseline` arms (§5.7) than to anything over
+  mammograms.
+
+> **A caution worth recording.** As printed, Chowa et al.'s figures are mutually inconsistent:
+> precision and recall of exactly 100% would imply an F1 of 100% and perfect accuracy, yet accuracy
+> is 99.48% and F1 is 99.28%. The numbers are therefore rounded, per-class, or averaged in some
+> unstated way. More generally, several of the medical papers above report 97 to 99% on datasets of
+> a few hundred to a few thousand images, which is high enough to warrant checking how the splits
+> were constructed before treating them as targets. We note this not to dismiss the results but
+> because stage 3 requires us to compare against them, and a comparison against an unclear protocol
+> is not a comparison. Agyekum et al. is the exception in this section: its protocol is stated, its
+> cohort is described, and it reports confidence intervals, which is why it is the one used as the
+> comparison in §5.
 
 ### 3.2 Tools and technologies
 
@@ -1026,6 +1078,79 @@ p = 0.022, on a branch swap that is itself only p = 0.090, and the two transduct
 quotable at all for the reasons given above. But the diagnosis points at a fix, which the next
 subsection carries out.
 
+#### How precise is any of this? A patient-level bootstrap
+
+Every number above is a mean over 25 folds with a fold standard deviation beside it. That pair
+answers "how much does the score move when the split moves". It is not a confidence interval, and
+it says nothing about the question a reader of this report actually has, which is how much the
+score would move if the study had recruited a different 110 patients.
+
+`src.intervals` answers that by resampling **patients** with replacement, 2000 times, taking all
+of each drawn patient's breasts. The unit is the patient and not the breast because a patient's
+two breasts share her reports, her scanner session and her pathology; resampling breasts would
+treat those as independent and return an interval that is too narrow.
+
+**The estimator here is not the headline estimator, and the two must not be mixed.** The headline
+0.768 is the mean of 25 per-fold PR-AUCs. The bootstrap scores the repeat-averaged out-of-fold
+vector, one prediction per breast pooled over the five repeats, which is a different statistic and
+lands in a different place. Both are honest. Quoting an interval from one beside a point estimate
+from the other would not be.
+
+| Branch | ROC-AUC [95% CI] | PR-AUC [95% CI] | fold-mean PR-AUC |
+| ------ | ---------------- | --------------- | ---------------- |
+| text | 0.792 [0.705, 0.873] | 0.625 [0.487, 0.781] | 0.693 |
+| image | 0.641 [0.525, 0.747] | 0.592 [0.443, 0.721] | 0.605 |
+| **fusion, `mean`** | **0.826 [0.744, 0.899]** | **0.741 [0.610, 0.852]** | **0.768** |
+
+The intervals are wide, which is the correct result for 114 breasts and is worth saying plainly:
+the fused PR-AUC is consistent with anything from 0.61 to 0.85. One caution on reading the PR-AUC
+column at all. Its baseline is the prevalence, and resampling patients moves the prevalence from
+0.287 to 0.464 across draws, so part of that spread is the base rate moving rather than the model.
+ROC-AUC is prevalence-invariant and is the cleaner interval of the two.
+
+**The research question, resampled, is where this gets uncomfortable.** The gain of fusion over
+text is computed within each resample, so the cohort variation both branches share cancels:
+
+| Gain of fusion over text | Point | 95% CI | |
+| ------------------------ | ----- | ------ | - |
+| PR-AUC | +0.116 | [+0.002, +0.216] | excludes zero, barely |
+| ROC-AUC | +0.034 | [-0.028, +0.095] | **includes zero** |
+
+**The project's central claim survives on PR-AUC and does not survive on ROC-AUC.** Both statements
+need to be in this report, and the second one has not been said before.
+
+The reconciliation is not that one test is wrong. The paired Wilcoxon of §5.6, which gives
++0.076 PR-AUC on 23 of 25 folds at p < 0.001, asks whether fusion beats text **on these patients**
+when the split changes. The bootstrap asks whether it would beat text **on other patients drawn
+from the same population**. The second question is harder, it is the one that matters for anyone
+who wants to use this, and at 110 patients the answer on ROC-AUC is that we cannot tell. The PR-AUC
+lower bound of +0.002 is positive by a margin that would not survive one patient moving between
+classes, so it should be read as "the sign is probably right" and not as a precise effect.
+
+**Against the closest published work, the two results are not distinguishable.** Agyekum et al.
+(2025), bibliography entry 7, predict the same outcome with the same label source and report a
+best ROC-AUC of **0.77 [0.69, 0.84]** on 584 patients; ours is **0.826 [0.744, 0.899]** on 110.
+The intervals overlap across most of their range. What is worth claiming is not the higher point
+estimate, which five times fewer patients does not entitle us to, but the input: eight of their
+ten variables are sonographic descriptions of the axillary nodes themselves, while §5.4 deletes
+every nodal sentence from our reports before the model sees them. §3.1 sets out the three
+differences that matter.
+
+This does not retract the fusion result. It bounds it, and the bound is the most useful new number
+in this section: **the imaging branch adds something, and 114 breasts cannot say how much.** It is
+also the fifth independent arrival at the same conclusion, which §5.8 lists. Figure
+`intervals.png` draws both panels. Reproduce with `python -m src.intervals`.
+
+**The headline also carries a selection-optimism correction.** §5.7 measures that choosing one
+configuration out of a large grid on these same folds is worth **+0.023 PR-AUC**. The global
+choices behind 0.768, which are the epochs, the resolution and the backbone, were each made by
+looking at these folds. A fully nested protocol would have to re-make all three inside every outer
+fold, at 25 times the GPU cost of the entire stage, which is not affordable here. The honest
+substitute is to carry the measured bound explicitly: **read the headline as 0.768 with an
+optimism of up to about 0.023**, so roughly 0.745 as a conservative floor, rather than as a clean
+0.768.
+
+
 #### Calibrating the branch, which is the right fix and not quite enough
 
 If the obstacle is that the two branches speak different scales, the thing to repair is the scale,
@@ -1371,8 +1496,22 @@ modelling:
   paragraph originally assumed. The complementary test points the same way: handed the coded
   description of that tumour as an explicit third branch, the pipeline gets **worse** by 0.117
   PR-AUC, so the tumour's recorded appearance is not where the missing signal is either.
+- **The result has never been shown to hold in a subgroup, and now it has been looked at.**
+  `src.intervals` splits the cohort three ways. By BI-RADS the fused PR-AUC is 0.773 in the 95
+  BI-RADS 5 breasts and 0.533 in the 19 BI-RADS 4 breasts, but the second stratum holds **three
+  positives**, so that number carries no information and is printed only so that the three is
+  visible beside it. By density the result is stable, 0.750 in the 85 BI-RADS C breasts against
+  0.759 in the 29 D breasts. By age it is not: the fusion gain over text is +0.250 in the 39
+  breasts of women 53 and over, +0.064 in the middle band, and **-0.033 in the 38 breasts of women
+  under 44**, where fusion is slightly worse than text alone. With 14 positives in that youngest
+  band this is a hypothesis and not a finding, and the honest reading is that the project cannot
+  rule out the imaging branch being useless or harmful in younger, denser breasts, which is
+  precisely the population the collection was assembled to study. A cohort that could resolve it
+  is the prerequisite, not a better model.
 - **114 breasts, 43 positive.** One breast is worth roughly 0.9 percentage points, so every interval
-  quoted here is wide. The 5 × 5 repeated protocol and the calibrated null are what make modest
+  quoted here is wide. The patient-level bootstrap in §5.6 puts that into numbers: the fused
+  PR-AUC interval runs [0.610, 0.852], and the gain over text that this project exists to measure
+  runs [+0.002, +0.216] on PR-AUC and **[-0.028, +0.095] on ROC-AUC, which includes zero**. The 5 × 5 repeated protocol and the calibrated null are what make modest
   differences interpretable at all, and they are the reason this report quotes paired tests rather
   than means wherever two configurations are compared.
 - **Selection optimism is now measured, not argued.** Every global choice in §5.5 and §5.6 was made
@@ -1522,6 +1661,6 @@ overlay in the application meaningful.
 4. Al Mansour, A. G., Alshomrani, F., Alfahaid, A., & Almutairi, A. T. (2025). *MammoViT: A Custom Vision Transformer Architecture for Accurate BIRADS Classification in Mammogram Analysis.* Diagnostics, 15(3), 285. DOI 10.3390/diagnostics15030285.
 5. Gutierrez-Cardenas, J. (2024). *Breast Cancer Classification Through Transfer Learning with Vision Transformer, PCA, and Machine Learning Models.* International Journal of Advanced Computer Science and Applications, 15(4).
 6. Chowa, S. S., Azam, S., Montaha, S., Payel, I. J., Bhuiyan, M. R. I., Hasan, M. Z., & Jonkman, M. (2023). *Graph neural network-based breast cancer diagnosis using ultrasound images with optimized graph construction integrating the medically significant features.* Journal of Cancer Research and Clinical Oncology, 149(20), 18039–18064. DOI 10.1007/s00432-023-05464-w.
-7. Agyekum, E. A. et al. (2025). *A comparative analysis of three graph neural network models for predicting axillary lymph node metastasis in early-stage breast cancer.* Scientific Reports, 15(1), 13918.
+7. Agyekum, E. A., Kong, W., Ren, Y. Z., Issaka, E., Baffoe, J., Xian, W., Tan, G., Xiong, C., Wang, Z., Qian, X., & Shen, X. (2025). *A comparative analysis of three graph neural network models for predicting axillary lymph node metastasis in early-stage breast cancer.* Scientific Reports, 15(1), 13918. DOI 10.1038/s41598-025-97257-z. **The closest published work to this project's stage-3 task**; see §3.1 entry 7 and the comparison in §5.6.
 8. DMID — Digital Mammography Dataset for Breast Cancer Diagnosis. HuggingFace: `MyTwinLab/DMID_Breast_Cancer_Mammography_Dataset`.
 9. **RDBMC — Romanian Database of Mammographic Images, dense breast composition.** Kaggle. Licensed **CC BY 4.0**; used for the stage-3 adenopathy task (§5). The companion adipose collection (RABMC) is excluded from this report — see §5.2.

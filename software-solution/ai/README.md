@@ -137,6 +137,7 @@ Nothing derived from the adipose collection should be redistributed until its li
 | `indomain.py` | pretraining the backbone on the mammograms the cohort does not use |
 | `axilla_probe.py` | cropping to the axillary corner at native resolution, against the whole breast |
 | `calibration.py` | whether the fused score is a probability, and the recalibration that makes it one |
+| `intervals.py` | patient-level bootstrap intervals and the subgroup breakdown |
 | `text_variants.py` | character n-grams and their union with words, against the adopted word analyser |
 | `export_model.py` | fits the adopted model on every breast and writes the deployment bundle |
 | `predict.py` | scores one breast from a bundle: the entry point an application calls |
@@ -311,6 +312,15 @@ on **25 of 25 folds (p < 0.00001)**. The deployment bundle carries the two coeff
 flagged instead. Full account in `documentation/stage5-improvements.md` §8.
 
 Reproduce: `python -m src.calibration`, then `python -m src.export_model`.
+
+**How precise is 0.768? Wider than the fold standard deviation suggests.** `src.intervals`
+resamples **patients** rather than folds, 2000 times, because 114 breasts come from 110 patients
+and a patient's two breasts are not independent. The fused PR-AUC interval is [0.610, 0.852]. More
+importantly, the gain of fusion over text, which is the project's research question, is
+**+0.116 [+0.002, +0.216] on PR-AUC and +0.034 [-0.028, +0.095] on ROC-AUC**: the first excludes
+zero by a hair and the second does not. The paired fold test and the bootstrap answer different
+questions, and both belong in the report. Reproduce: `python -m src.intervals`, about a minute on
+CPU.
 
 **Character n-grams were the last cheap text idea and they lose.** `char_wb` at 3 to 5 scores
 0.665 PR-AUC against the adopted word analyser's 0.693, at 2 to 6 it scores 0.660, and the union of

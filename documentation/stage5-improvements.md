@@ -805,14 +805,22 @@ not been measured.
 | 4 | **Attention-based MIL pooling** | the mean over views is nearly a no-op while 86 breasts have one view; and §5 showed an unweighted mean is what lets a weak view hurt; there is now little left for it to weight | one run |
 | 5 | **A GNN over image tiles** | the project brief names Transformer and GNN architectures explicitly and the bibliography lists the graph-CNN papers, one of which predicts axillary nodal metastasis directly; expected to lose at this cohort size, and worth measuring and reporting as such | two days |
 
-Alongside the modelling, three things would strengthen the result without moving the mean, which is
-the honest use of a cohort that cannot resolve 0.02. The third is now done:
+Alongside the modelling, these would strengthen the result without moving the mean, which is the
+honest use of a cohort that cannot resolve 0.02. Two of the three are now done:
 
-- A **nested protocol** for the headline, so the quoted number is not the selection-optimistic one.
-- **Patient-level bootstrap intervals** and a subgroup breakdown by BI-RADS, density and age.
 - ~~A **clinical operating point**~~: delivered in §8. Four thresholds with sensitivity,
   specificity, PPV and NPV, and the expected calibration error that made them meaningful. A
   decision curve is still missing.
+- ~~**Patient-level bootstrap intervals** and a subgroup breakdown~~: delivered by
+  `src.intervals`, written up in report §5.6 and §5.8. **The result is uncomfortable and belongs
+  in the headline rather than in a queue:** resampling patients rather than folds, the fusion gain
+  over text is +0.116 [+0.002, +0.216] on PR-AUC, which excludes zero by a hair, and
+  **+0.034 [-0.028, +0.095] on ROC-AUC, which does not**. By subgroup the gain is +0.250 in women
+  53 and over and **-0.033 in women under 44**, on 38 breasts with 14 positives.
+- A **nested protocol** for the headline. Still not done and **probably never affordable here**:
+  re-selecting epochs, resolution and backbone inside every outer fold costs 25 times the GPU time
+  of this entire stage. Report §5.6 carries the measured +0.023 optimism bound explicitly instead,
+  which is the honest substitute.
 
 The repository also still has zero tests.
 

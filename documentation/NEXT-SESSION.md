@@ -7,13 +7,14 @@ so if it ever disagrees with the documents it points at, they are right and this
 | -------- | ---- |
 | what every experiment measured and why it was refused | `stage5-improvements.md`, `stage4-improvements.md`, `presentation-followup.md` |
 | the technical report | `report.md` |
+| how precise the numbers are, and the published comparison | `report.md` §5.6, §5.8, §3.1 entry 7 |
 | the step-by-step record, the environment and the traps | `cluster-handoff.md` |
 | putting the model in an application | `INTEGRATION.md` |
 
 ## Where things stand
 
 Branch `feat/stage3-adenopathy-data`, **48 commits ahead of `main`, everything pushed, clean tree**.
-39 modules under `software-solution/ai/src/`, 19 metric artifacts, 12 figures.
+40 modules under `software-solution/ai/src/`, 20 metric artifacts, 13 figures.
 
 **The model's ranking has not changed since stage 4 and that is the honest headline.** `mean` fusion
 of a frozen ImageNet ResNet-50 at 768px and a TF-IDF text branch: **PR-AUC 0.768** against a 0.377
@@ -62,11 +63,12 @@ uses no saliency method at all.
    the fitted bundle, which is gitignored on purpose and is rebuilt in an hour or sent as a 50 KB
    file.
 2. **The LaTeX report**, if the course really requires that format. Check before converting.
-3. **Analysis rigour, which is worth more than another experiment at this point**: a nested
-   protocol for the headline so the quoted number is not selection-optimistic, patient-level
-   bootstrap intervals, a subgroup breakdown by BI-RADS, density and age, a decision curve, and
-   the repository's first tests. There are none. The expected calibration error that used to be on
-   this list is now measured, in §8.
+3. **Analysis rigour.** Mostly done now. The patient-level bootstrap, the subgroup breakdown and
+   the expected calibration error are all measured, and **the bootstrap changed what the project
+   can claim**: the fusion gain excludes zero on PR-AUC by a hair, +0.116 [+0.002, +0.216], and
+   **includes zero on ROC-AUC**, +0.034 [-0.028, +0.095]. What is left is a decision curve and
+   the repository's first tests, of which there are still none. A fully nested protocol for the
+   headline is not affordable and report §5.6 carries the +0.023 optimism bound instead.
 4. **A jointly trained multimodal model**, the one modelling idea a reader has asked for that has
    never been measured. Frozen features concatenated already tie with probability averaging at
    p = 0.87, so expect it to lose, but it is untested.
