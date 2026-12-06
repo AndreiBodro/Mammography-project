@@ -581,6 +581,97 @@ def figure_recalibration() -> Path:
     return save(fig, "recalibration")
 
 
+def figure_intervals() -> Path:
+    """Patient-level bootstrap intervals, and the one place the research question gets nervous.
+
+    The report's other figures show fold-to-fold spread, which is variation under a different
+    split of the same patients. This one shows variation under a different sample of patients,
+    which is the question a reader asks and the project had never answered. Subgroups are
+    deliberately **not** drawn: with three positives in the BI-RADS 4 stratum, a chart of subgroup
+    AUCs would render noise at the same visual weight as signal, which is the mistake this whole
+    figure module was written to avoid. They are a table in the report instead.
+    """
+    style()
+    data = artifact("intervals_metrics.json")
+    branches, gain = data["bootstrap"]["branches"], data["bootstrap"]["gain_over_text"]
+    prevalence = data["cohort"]["prevalence"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0), gridspec_kw={"width_ratios": [1.35, 1]})
+
+    ax = axes[0]
+    rows = [
+        ("fusion (mean)", "mean", "pr_auc", FUSION), ("text (TF-IDF)", "text", "pr_auc", TEXT),
+        ("image (768px)", "image", "pr_auc", IMAGE), (None, None, None, None),
+        ("fusion (mean)", "mean", "roc_auc", FUSION), ("text (TF-IDF)", "text", "roc_auc", TEXT),
+        ("image (768px)", "image", "roc_auc", IMAGE),
+    ]
+    labels, positions = [], []
+    for offset, (label, key, metric, colour) in enumerate(rows):
+        y = len(rows) - offset
+        labels.append("" if label is None else label)
+        positions.append(y)
+        if key is None:
+            continue
+        row = branches[key][metric]
+        ax.plot([row["lo"], row["hi"]], [y, y], color=colour, linewidth=2.4, solid_capstyle="butt")
+        ax.plot([row["point"]], [y], marker="o", markersize=7, color=colour,
+                markeredgecolor=SURFACE, markeredgewidth=1.2, zorder=4)
+        ax.annotate(f"{row['point']:.3f} [{row['lo']:.3f}, {row['hi']:.3f}]",
+                    (row["hi"], y), xytext=(8, 0), textcoords="offset points",
+                    va="center", fontsize=7.5, color=INK_SECONDARY)
+    ax.axvline(prevalence, color=INK_MUTED, linewidth=1.0, linestyle=(0, (4, 3)))
+    ax.annotate("PR chance = prevalence", (prevalence, 0.75), xytext=(5, 0),
+                textcoords="offset points", ha="left", va="center", fontsize=7,
+                color=INK_MUTED)
+    ax.axvline(NULL_ROC, color=INK_MUTED, linewidth=1.0, linestyle=(0, (1, 2)))
+    ax.annotate("ROC null 0.513", (NULL_ROC, 1.4), xytext=(5, 0), textcoords="offset points",
+                fontsize=7, color=INK_MUTED)
+    ax.set_yticks(positions)
+    ax.set_yticklabels(labels)
+    ax.set_xlim(0.3, 1.18)
+    ax.set_ylim(0.4, 8.2)
+    ax.set_xlabel("score")
+    ax.annotate("PR-AUC", (0.315, 7.75), fontsize=8, fontweight="bold", color=INK, va="center")
+    ax.annotate("ROC-AUC", (0.315, 3.75), fontsize=8, fontweight="bold", color=INK, va="center")
+    ax.grid(axis="y", visible=False)
+    ax.set_title(
+        "Resampling patients, not folds\n"
+        f"{data['bootstrap']['usable']} draws of {data['cohort']['patients']} patients, "
+        "95% percentile intervals",
+        loc="left", fontsize=8.5,
+    )
+
+    ax = axes[1]
+    for offset, (metric, label) in enumerate((("pr_auc", "PR-AUC"), ("roc_auc", "ROC-AUC"))):
+        row = gain[metric]
+        y = 2 - offset
+        colour = POSITIVE if row["excludes_zero"] else NEGATIVE
+        ax.plot([row["lo"], row["hi"]], [y, y], color=colour, linewidth=2.4, solid_capstyle="butt")
+        ax.plot([row["point"]], [y], marker="o", markersize=7, color=colour,
+                markeredgecolor=SURFACE, markeredgewidth=1.2, zorder=4)
+        ax.annotate(
+            f"{label}  {row['point']:+.3f} [{row['lo']:+.3f}, {row['hi']:+.3f}]\n"
+            + ("excludes zero" if row["excludes_zero"] else "includes zero"),
+            (row["hi"], y), xytext=(0, 18), textcoords="offset points",
+            ha="right", fontsize=7.5, color=INK_SECONDARY,
+        )
+    ax.axvline(0, color=INK, linewidth=1.2)
+    ax.set_yticks([1, 2])
+    ax.set_yticklabels(["", ""])
+    ax.set_ylim(0.3, 2.9)
+    ax.set_xlim(-0.08, 0.26)
+    ax.set_xlabel("fusion minus text, paired within each resample")
+    ax.grid(axis="y", visible=False)
+    ax.set_title(
+        "The research question, resampled\n"
+        "the PR-AUC gain survives and the ROC-AUC gain\ndoes not",
+        loc="left", fontsize=8.5,
+    )
+
+    fig.tight_layout(w_pad=2.5)
+    return save(fig, "intervals")
+
+
 def figure_confusion() -> Path:
     """The fused branch at threshold 0.5, against the constant-negative predictor it must beat."""
     style()
@@ -1086,6 +1177,7 @@ FIGURES = {
     "curves": figure_curves,
     "calibration": figure_calibration,
     "recalibration": figure_recalibration,
+    "intervals": figure_intervals,
     "confusion": figure_confusion,
     "resolution": figure_resolution,
     "cohort": figure_cohort,

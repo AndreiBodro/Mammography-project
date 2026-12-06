@@ -1,0 +1,237 @@
+{
+  "cohort": {
+    "breasts": 114,
+    "patients": 110,
+    "prevalence": 0.37719298245614036
+  },
+  "protocol": {
+    "resampling_unit": "patient, with replacement",
+    "seed": 20261206,
+    "estimator": "repeat-averaged out-of-fold vector, one score per breast; this is NOT the 25-fold mean that the report quotes as the headline",
+    "interval": "percentile, 2.5th to 97.5th",
+    "image_source": "artifacts/image_baseline_metrics_768.json"
+  },
+  "fold_mean_pr_auc_for_comparison": {
+    "text_only": 0.6925,
+    "image_only": 0.6053,
+    "mean": 0.7681
+  },
+  "bootstrap": {
+    "resamples": 2000,
+    "usable": 2000,
+    "degenerate_draws": 0,
+    "prevalence": {
+      "cohort": 0.3772,
+      "resample_lo": 0.287,
+      "resample_hi": 0.4643
+    },
+    "branches": {
+      "text": {
+        "roc_auc": {
+          "point": 0.7922,
+          "lo": 0.7053,
+          "hi": 0.8734,
+          "bootstrap_mean": 0.7932
+        },
+        "pr_auc": {
+          "point": 0.6247,
+          "lo": 0.4867,
+          "hi": 0.7812,
+          "bootstrap_mean": 0.6346
+        }
+      },
+      "image": {
+        "roc_auc": {
+          "point": 0.6407,
+          "lo": 0.5248,
+          "hi": 0.7474,
+          "bootstrap_mean": 0.6389
+        },
+        "pr_auc": {
+          "point": 0.5915,
+          "lo": 0.4434,
+          "hi": 0.7213,
+          "bootstrap_mean": 0.5927
+        }
+      },
+      "mean": {
+        "roc_auc": {
+          "point": 0.8257,
+          "lo": 0.7441,
+          "hi": 0.899,
+          "bootstrap_mean": 0.8261
+        },
+        "pr_auc": {
+          "point": 0.741,
+          "lo": 0.6103,
+          "hi": 0.8518,
+          "bootstrap_mean": 0.744
+        }
+      }
+    },
+    "gain_over_text": {
+      "roc_auc": {
+        "point": 0.0336,
+        "lo": -0.0284,
+        "hi": 0.0952,
+        "bootstrap_mean": 0.0329,
+        "excludes_zero": false
+      },
+      "pr_auc": {
+        "point": 0.1163,
+        "lo": 0.0017,
+        "hi": 0.2162,
+        "bootstrap_mean": 0.1094,
+        "excludes_zero": true
+      }
+    }
+  },
+  "subgroups": {
+    "BI-RADS": [
+      {
+        "stratum": "4",
+        "breasts": 19,
+        "positives": 3,
+        "prevalence": 0.158,
+        "assessable": false,
+        "text": {
+          "roc_auc": 0.875,
+          "pr_auc": 0.5
+        },
+        "image": {
+          "roc_auc": 0.5625,
+          "pr_auc": 0.3
+        },
+        "mean": {
+          "roc_auc": 0.8958,
+          "pr_auc": 0.5333
+        },
+        "gain_pr_auc": 0.0333
+      },
+      {
+        "stratum": "5",
+        "breasts": 95,
+        "positives": 40,
+        "prevalence": 0.421,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.7723,
+          "pr_auc": 0.6468
+        },
+        "image": {
+          "roc_auc": 0.6432,
+          "pr_auc": 0.6264
+        },
+        "mean": {
+          "roc_auc": 0.8164,
+          "pr_auc": 0.7734
+        },
+        "gain_pr_auc": 0.1266
+      }
+    ],
+    "density": [
+      {
+        "stratum": "C",
+        "breasts": 85,
+        "positives": 34,
+        "prevalence": 0.4,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.7641,
+          "pr_auc": 0.6117
+        },
+        "image": {
+          "roc_auc": 0.6597,
+          "pr_auc": 0.633
+        },
+        "mean": {
+          "roc_auc": 0.8143,
+          "pr_auc": 0.7495
+        },
+        "gain_pr_auc": 0.1378
+      },
+      {
+        "stratum": "D",
+        "breasts": 29,
+        "positives": 9,
+        "prevalence": 0.31,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.8361,
+          "pr_auc": 0.657
+        },
+        "image": {
+          "roc_auc": 0.5833,
+          "pr_auc": 0.4793
+        },
+        "mean": {
+          "roc_auc": 0.8778,
+          "pr_auc": 0.7589
+        },
+        "gain_pr_auc": 0.1019
+      }
+    ],
+    "age": [
+      {
+        "stratum": "44 to 52",
+        "breasts": 37,
+        "positives": 15,
+        "prevalence": 0.405,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.8379,
+          "pr_auc": 0.744
+        },
+        "image": {
+          "roc_auc": 0.7091,
+          "pr_auc": 0.6679
+        },
+        "mean": {
+          "roc_auc": 0.8697,
+          "pr_auc": 0.8084
+        },
+        "gain_pr_auc": 0.0644
+      },
+      {
+        "stratum": "53 and over",
+        "breasts": 39,
+        "positives": 14,
+        "prevalence": 0.359,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.7171,
+          "pr_auc": 0.5335
+        },
+        "image": {
+          "roc_auc": 0.6829,
+          "pr_auc": 0.6752
+        },
+        "mean": {
+          "roc_auc": 0.8114,
+          "pr_auc": 0.7834
+        },
+        "gain_pr_auc": 0.2499
+      },
+      {
+        "stratum": "under 44",
+        "breasts": 38,
+        "positives": 14,
+        "prevalence": 0.368,
+        "assessable": true,
+        "text": {
+          "roc_auc": 0.8244,
+          "pr_auc": 0.7032
+        },
+        "image": {
+          "roc_auc": 0.5536,
+          "pr_auc": 0.5195
+        },
+        "mean": {
+          "roc_auc": 0.7857,
+          "pr_auc": 0.6702
+        },
+        "gain_pr_auc": -0.033
+      }
+    ]
+  }
+}
